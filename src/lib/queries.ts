@@ -27,12 +27,21 @@ export async function getActivity(opts: { limit?: number; actorId?: string; enti
 
 export async function getEvents(fromISO?: string) {
   const db = await getDb();
-  const rows = await db
-    .select()
-    .from(s.events)
-    .where(fromISO ? gte(s.events.startsAt, new Date(fromISO)) : undefined)
-    .orderBy(s.events.startsAt);
-  return rows.map((e) => ({ ...e, startsAt: e.startsAt.toISOString(), endsAt: e.endsAt?.toISOString() ?? null, createdAt: e.createdAt.toISOString() }));
+  const [rows, staff] = await Promise.all([
+    db
+      .select()
+      .from(s.events)
+      .where(fromISO ? gte(s.events.startsAt, new Date(fromISO)) : undefined)
+      .orderBy(s.events.startsAt),
+    db.select().from(s.eventStaff),
+  ]);
+  return rows.map((e) => ({
+    ...e,
+    startsAt: e.startsAt.toISOString(),
+    endsAt: e.endsAt?.toISOString() ?? null,
+    createdAt: e.createdAt.toISOString(),
+    staff: staff.filter((x) => x.eventId === e.id).map((x) => ({ userId: x.userId, role: x.role })),
+  }));
 }
 export type EventRow = Awaited<ReturnType<typeof getEvents>>[number];
 

@@ -48,8 +48,9 @@ export const getMe = cache(async (): Promise<Me | null> => {
   if (!row || !row.user.active) return null;
   const u = row.user;
   const memberships = await db
-    .select({ subteamId: s.memberships.subteamId, role: s.memberships.role })
+    .select({ subteamId: s.memberships.subteamId, role: s.memberships.role, division: s.subteams.division, title: s.memberships.title })
     .from(s.memberships)
+    .innerJoin(s.subteams, eq(s.subteams.id, s.memberships.subteamId))
     .where(eq(s.memberships.userId, u.id));
   if (!u.lastSeenAt || Date.now() - u.lastSeenAt.getTime() > 5 * 60e3)
     await db.update(s.users).set({ lastSeenAt: new Date() }).where(eq(s.users.id, u.id));
@@ -58,6 +59,7 @@ export const getMe = cache(async (): Promise<Me | null> => {
     name: u.name,
     email: u.email,
     isAdmin: u.isAdmin,
+    exec: u.exec ?? null,
     financeAccess: u.financeAccess,
     title: u.title,
     mustChangePassword: u.mustChangePassword,

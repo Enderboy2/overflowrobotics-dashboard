@@ -8,9 +8,11 @@ import { ActivityFeed, type ActivityItem } from "@/components/lists";
 import { createUser, resetPassword, saveSettings, saveSubteam, setActive, updateUser } from "@/lib/actions/admin";
 import { ROLE_LABEL } from "@/lib/meta";
 import { ago, cn } from "@/lib/utils";
-import type { SubteamRole } from "@/db/schema";
+import type { Division, ExecRole, SubteamRole } from "@/db/schema";
+import { EXEC_LABEL } from "@/lib/perm";
+import { DIVISIONS } from "@/lib/meta";
 
-type U = { id: string; name: string; email: string; title: string | null; isAdmin: boolean; financeAccess: boolean; active: boolean; lastSeenAt: string | null; mustChangePassword: boolean };
+type U = { id: string; name: string; email: string; title: string | null; isAdmin: boolean; exec: ExecRole | null; hourlyRate: number | null; financeAccess: boolean; active: boolean; lastSeenAt: string | null; mustChangePassword: boolean };
 
 export function AdminClient({ users, settings, activity }: { users: U[]; settings: Settings; activity: ActivityItem[] }) {
   const [tab, setTab] = React.useState<"members" | "subteams" | "settings" | "audit">("members");
@@ -98,7 +100,7 @@ function Members({ users }: { users: U[] }) {
                           <span key={m.subteamId} className="flex items-center gap-1.5 text-muted">
                             <Dot color={t.color} />
                             {t.name}
-                            {m.role !== "member" && <span className="font-medium text-fg">{ROLE_LABEL[m.role]}</span>}
+                            {m.role !== "member" && <span className="font-medium text-fg">{ROLE_LABEL[m.role]}{m.title ? ` · ${m.title}` : ""}</span>}
                           </span>
                         );
                       })}
@@ -106,6 +108,7 @@ function Members({ users }: { users: U[] }) {
                 </td>
                 <td className="px-2 py-2.5">
                   <div className="flex flex-wrap gap-1">
+                    {u.exec && <Badge tone="blue">{EXEC_LABEL[u.exec]}</Badge>}
                     {u.isAdmin && <Badge tone="violet">Admin</Badge>}
                     {u.financeAccess && <Badge tone="green">Finance</Badge>}
                     {!u.active && <Badge>Deactivated</Badge>}
@@ -176,8 +179,12 @@ function UserDialog({ user, onClose, onCreated }: { user?: U; onClose: () => voi
     title: user?.title ?? "",
     isAdmin: user?.isAdmin ?? false,
     financeAccess: user?.financeAccess ?? false,
+    exec: (user?.exec ?? "") as ExecRole | "",
+    hourlyRate: user?.hourlyRate?.toString() ?? "",
     roles: Object.fromEntries(dir.teams.map((t) => [t.id, (user && dir.memberships.find((m) => m.userId === user.id && m.subteamId === t.id)?.role) || ""])) as Record<string, SubteamRole | "">,
+    titles: Object.fromEntries(dir.teams.map((t) => [t.id, (user && dir.memberships.find((m) => m.userId === user.id && m.subteamId === t.id)?.title) || ""])) as Record<string, string>,
   }));
+  const { me } = useApp();
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const submit = () => {
     const payload = {
@@ -186,9 +193,11 @@ function UserDialog({ user, onClose, onCreated }: { user?: U; onClose: () => voi
       title: f.title,
       isAdmin: f.isAdmin,
       financeAccess: f.financeAccess,
+      exec: f.exec || null,
+      hourlyRate: f.hourlyRate ? Number(f.hourlyRate) : null,
       memberships: Object.entries(f.roles)
         .filter(([, r]) => r)
-        .map(([subteamId, role]) => ({ subteamId, role: role as SubteamRole })),
+        .map(([subteamId, role]) => ({ subteamId, role: role as SubteamRole, title: role === "member" ? null : f.titles[subteamId] || null })),
     };
     if (user) run(() => updateUser(user.id, payload), { success: "Member updated", then: (r) => r.ok && onClose() });
     else
@@ -228,8 +237,16 @@ function UserDialog({ user, onClose, onCreated }: { user?: U; onClose: () => voi
         <Field label="Email">
           <input type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} className="input" />
         </Field>
-        <Field label="Title" className="sm:col-span-2">
-          <input value={f.title} onChange={(e) => set({ title: e.target.value })} className="input" placeholder="e.g. Pilot, CAD lead, Treasurer" />
+        <Field label="Title">
+          <input value={f.title} onChange={(e) => set({ title: e.target.value })} className="input" placeholder="e.g. Pilot, CAD lead" />
+        </Field>
+        <Field label="Executive role">
+          <Select value={f.exec} onChange={(e) => set({ exec: e.target.value as ExecRole | "" })}>
+            <option value="">None</option>
+            <option value="ceo">CEO</option>
+            <option value="cfo">CFO</option>
+            <option value="operations">Operations</option>
+          </Select>
         </Field>
         <div className="sm:col-span-2">
           <span className="label">Subteams and roles</span>
@@ -237,21 +254,38 @@ function UserDialog({ user, onClose, onCreated }: { user?: U; onClose: () => voi
             {dir.teams.map((t) => (
               <div key={t.id} className="flex items-center gap-3 px-3 py-2">
                 <Dot color={t.color} />
-                <span className="flex-1 text-[13px]">{t.name}</span>
-                <Select value={f.roles[t.id]} onChange={(e) => set({ roles: { ...f.roles, [t.id]: e.target.value as SubteamRole | "" } })} className="h-7 w-36 text-xs">
+                <span className="flex-1 text-[13px]">
+                  {t.name}
+                  <span className="ml-1.5 text-xs text-subtle">{DIVISIONS.find((d) => d.id === t.division)?.short}</span>
+                </span>
+                {f.roles[t.id] && f.roles[t.id] !== "member" && (
+                  <input
+                    value={f.titles[t.id]}
+                    onChange={(e) => set({ titles: { ...f.titles, [t.id]: e.target.value } })}
+                    placeholder={t.division === "tis" ? "e.g. Lead instructor" : "e.g. Control, Vision"}
+                    className="input h-7 w-36 text-xs"
+                    aria-label={`${t.name} role title`}
+                  />
+                )}
+                <Select value={f.roles[t.id]} onChange={(e) => set({ roles: { ...f.roles, [t.id]: e.target.value as SubteamRole | "" } })} className="h-7 w-32 text-xs">
                   <option value="">Not a member</option>
                   <option value="member">Member</option>
-                  <option value="cohead">Co-head</option>
+                  <option value="cohead">Subhead</option>
                   <option value="head">Head</option>
                 </Select>
               </div>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-subtle">Heads and co-heads can create and manage tasks, approve purchase requests and edit inventory for their subteam.</p>
+          <p className="mt-1.5 text-xs text-subtle">Heads and subheads create and manage tasks, approve purchase requests first, and edit inventory for their unit. In TIS they manage schools and schedules; in Industry, projects and clients.</p>
         </div>
+        <Field label="Hourly rate for TIS teaching (optional)">
+          <input type="number" min={0} value={f.hourlyRate} onChange={(e) => set({ hourlyRate: e.target.value })} className="input tabular" placeholder="e.g. 150" />
+        </Field>
+        <div />
         <div className="space-y-2 sm:col-span-2">
-          <Toggle checked={f.financeAccess} onChange={(v) => set({ financeAccess: v })} label="Finance access: sees all money, approves purchases, records income" />
-          <Toggle checked={f.isAdmin} onChange={(v) => set({ isAdmin: v })} label="Admin: full access to everything, including this page" />
+          <Toggle checked={f.financeAccess} onChange={(v) => set({ financeAccess: v })} label="Finance access: sees all money and records transactions" />
+          {me.isAdmin && <Toggle checked={f.isAdmin} onChange={(v) => set({ isAdmin: v })} label="Site admin: full access, including granting admin to others" />}
+          <p className="text-xs text-subtle">CEO, CFO and Operations can manage everything and give the final approval on purchases.</p>
         </div>
       </div>
     </Dialog>
@@ -277,7 +311,7 @@ function Subteams() {
               <div className="p-4 text-[13px] text-muted">
                 <p>{t.description || "No description"}</p>
                 <p className="mt-2 text-xs">
-                  {ms.length} members · {ms.filter((m) => m.role === "head").length} head · {ms.filter((m) => m.role === "cohead").length} co-head
+                  {ms.length} members · {ms.filter((m) => m.role === "head").length} head · {ms.filter((m) => m.role === "cohead").length} subhead
                 </p>
               </div>
             </Card>
@@ -289,9 +323,9 @@ function Subteams() {
   );
 }
 
-function SubteamDialog({ team, onClose }: { team?: { id: string; name: string; code: string; color: string; description: string | null }; onClose: () => void }) {
+function SubteamDialog({ team, onClose }: { team?: { id: string; name: string; code: string; color: string; description: string | null; division: Division }; onClose: () => void }) {
   const { run, pending } = useAction();
-  const [f, setF] = React.useState({ name: team?.name ?? "", code: team?.code ?? "", color: team?.color ?? "#3E63DD", description: team?.description ?? "" });
+  const [f, setF] = React.useState({ name: team?.name ?? "", code: team?.code ?? "", color: team?.color ?? "#3E63DD", description: team?.description ?? "", division: (team?.division ?? "rov") as Division });
   return (
     <Dialog
       open
@@ -315,6 +349,14 @@ function SubteamDialog({ team, onClose }: { team?: { id: string; name: string; c
         </Field>
         <Field label="Color">
           <input type="color" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} className="h-8 w-full cursor-pointer rounded-md border border-line bg-surface" />
+        </Field>
+        <Field label="Part of" className="col-span-3">
+          <Select value={f.division} onChange={(e) => setF({ ...f, division: e.target.value as Division })}>
+            <option value="rov">ROV team</option>
+            <option value="tis">Tech in Schools</option>
+            <option value="industry">Industry</option>
+            <option value="shared">Shared (serves everyone, like Media)</option>
+          </Select>
         </Field>
         <Field label="Description" className="col-span-3">
           <textarea rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} className="input" />

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   List,
   SquareKanban,
@@ -20,6 +21,7 @@ import {
   Link2,
   Layers,
   Check,
+  MessageSquare,
 } from "lucide-react";
 import {
   addDays,
@@ -69,7 +71,7 @@ import { AssigneePicker, DueLabel, PriorityPicker, StatusPicker } from "./task-b
 import { bulkUpdate, moveTask, setAssignees, updateTask } from "@/lib/actions/tasks";
 import { deleteView, saveView } from "@/lib/actions/misc";
 import { PRIORITIES, STATUSES, isClosed, priorityLabel, statusLabel } from "@/lib/meta";
-import { canEditTask, isLead } from "@/lib/perm";
+import { canEditTask, isExec, isLead } from "@/lib/perm";
 import { cn, csv, daysUntil, hours } from "@/lib/utils";
 import type { TaskRow } from "@/lib/data";
 import type { TaskPriority, TaskStatus, ViewConfig } from "@/db/schema";
@@ -166,7 +168,6 @@ function applyFilters(rows: TaskRow[], f: Filters, meId: string) {
   });
 }
 
-const STATUS_ORDER = Object.fromEntries(STATUSES.map((s, i) => [s.id, i]));
 const PRI_ORDER = (p: number) => (p === 0 ? 9 : p);
 
 function sortRows(rows: TaskRow[], sort: SortBy) {
@@ -566,9 +567,9 @@ function ViewsMenu({ view, setView, views, base }: { view: View; setView: (v: Vi
           <MenuItem icon={<X />} onSelect={() => setView(base)}>
             Reset to default
           </MenuItem>
-          {views.some((v) => v.mine || me.isAdmin) && <MenuSeparator />}
+          {views.some((v) => v.mine || isExec(me)) && <MenuSeparator />}
           {views
-            .filter((v) => v.mine || me.isAdmin)
+            .filter((v) => v.mine || isExec(me))
             .map((v) => (
               <MenuItem key={"d" + v.id} danger icon={<Trash2 />} onSelect={() => confirm(`Delete view “${v.name}”?`) && run(() => deleteView(v.id))}>
                 Delete “{v.name}”
@@ -788,6 +789,7 @@ function TaskLine({
           {t.subtasksDone}/{t.subtasks}
         </span>
       )}
+      <ChatBadge t={t} />
       <span className="hidden gap-1 lg:flex">
         {t.labels.slice(0, 2).map((l) => (
           <span key={l} className="rounded-full border border-line px-1.5 text-[11px] leading-[18px] text-muted">
@@ -965,6 +967,7 @@ function BoardCard({ t, dragging, onDragStart, onDropBefore }: { t: TaskRow; dra
             {t.subtasksDone}/{t.subtasks}
           </span>
         )}
+        <ChatBadge t={t} />
         <span className="ml-auto">
           <AvatarStack people={people} size={18} />
         </span>
@@ -1134,5 +1137,29 @@ function TimelineView({ rows, groupBy }: { rows: TaskRow[]; groupBy: GroupBy }) 
         ))}
       </div>
     </div>
+  );
+}
+
+/** Message count with an unread highlight; opens the task straight into its chat. */
+export function ChatBadge({ t }: { t: { number: number; messages: number; unread: number } }) {
+  const router = useRouter();
+  if (!t.messages) return null;
+  return (
+    <button
+      type="button"
+      title={t.unread ? `${t.unread} new message${t.unread === 1 ? "" : "s"}` : `${t.messages} message${t.messages === 1 ? "" : "s"}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const q = new URLSearchParams(location.search);
+        q.set("task", String(t.number));
+        q.set("chat", "1");
+        router.push(`${location.pathname}?${q.toString()}`, { scroll: false });
+      }}
+      className={cn("tabular inline-flex items-center gap-1 rounded px-1 text-[11.5px] hover:bg-surface-3", t.unread ? "font-semibold text-accent" : "text-muted")}
+    >
+      <MessageSquare className="size-3.5" />
+      {t.unread || t.messages}
+    </button>
   );
 }

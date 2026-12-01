@@ -1,12 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema as s } from "@/db";
 import type { TaskPriority, TaskStatus } from "@/db/schema";
 import { actor, deny } from "@/lib/auth";
-import { canEditTask, canWorkOnTask, manages } from "@/lib/perm";
+import { canEditTask, canWorkOnTask, isExec, manages } from "@/lib/perm";
 import { log, notify } from "@/lib/log";
 import { safe } from "@/lib/safe";
 import { statusLabel } from "@/lib/meta";
@@ -53,7 +53,7 @@ export async function createTask(input: z.input<typeof TaskInput>) {
       const { t, assignees } = await loadTask(v.parentId);
       allowed = canWorkOnTask(me, t, assignees);
     }
-    if (!allowed) deny("Only heads and co-heads can create tasks for this subteam.");
+    if (!allowed) deny("Only heads and subheads can create tasks for this subteam.");
     const [{ max }] = await db.select({ max: sql<number>`coalesce(max(${s.tasks.sortOrder}), 0)` }).from(s.tasks);
     const [t] = await db
       .insert(s.tasks)
@@ -249,7 +249,7 @@ export async function deleteComment(id: string) {
     const db = await getDb();
     const [c] = await db.select().from(s.comments).where(eq(s.comments.id, id));
     if (!c) return;
-    if (c.userId !== me.id && !me.isAdmin) deny();
+    if (c.userId !== me.id && !isExec(me)) deny();
     await db.delete(s.comments).where(eq(s.comments.id, id));
     done();
   });
@@ -341,7 +341,7 @@ export async function deleteFile(id: string) {
     const db = await getDb();
     const [f] = await db.select({ id: s.files.id, uploadedBy: s.files.uploadedBy, taskId: s.files.taskId }).from(s.files).where(eq(s.files.id, id));
     if (!f) return;
-    if (f.uploadedBy !== me.id && !me.isAdmin) {
+    if (f.uploadedBy !== me.id && !isExec(me)) {
       if (!f.taskId) deny();
       const { t } = await loadTask(f.taskId);
       if (!canEditTask(me, t)) deny();
@@ -374,7 +374,7 @@ async function getTaskDetailInner(key: string | number) {
     db.select().from(s.comments).where(eq(s.comments.taskId, id)).orderBy(asc(s.comments.createdAt)),
     db.select().from(s.activity).where(and(eq(s.activity.entity, "task"), eq(s.activity.entityId, id))).orderBy(asc(s.activity.createdAt)),
     db.select().from(s.timeEntries).where(eq(s.timeEntries.taskId, id)).orderBy(desc(s.timeEntries.date), desc(s.timeEntries.createdAt)),
-    db.select({ id: s.files.id, name: s.files.name, size: s.files.size, mime: s.files.mime, uploadedBy: s.files.uploadedBy, createdAt: s.files.createdAt }).from(s.files).where(eq(s.files.taskId, id)),
+    db.select({ id: s.files.id, name: s.files.name, size: s.files.size, mime: s.files.mime, uploadedBy: s.files.uploadedBy, createdAt: s.files.createdAt }).from(s.files).where(and(eq(s.files.taskId, id), isNull(s.files.commentId))),
     db
       .select({ id: s.purchaseRequests.id, number: s.purchaseRequests.number, title: s.purchaseRequests.title, status: s.purchaseRequests.status, total: s.purchaseRequests.total, requestedBy: s.purchaseRequests.requestedBy })
       .from(s.purchaseRequests)
@@ -385,6 +385,7 @@ async function getTaskDetailInner(key: string | number) {
       .where(eq(s.transactions.taskId, id)),
     db.select().from(s.timers).where(and(eq(s.timers.userId, me.id), eq(s.timers.taskId, id))),
   ]);
+  const read = await db.select().from(s.taskReads).where(and(eq(s.taskReads.taskId, id), eq(s.taskReads.userId, me.id)));
   const assigneeIds = assignees.map((a) => a.userId);
   return {
     task: {
@@ -407,6 +408,7 @@ async function getTaskDetailInner(key: string | number) {
     requests,
     transactions: txs,
     timerStartedAt: timer[0]?.startedAt.toISOString() ?? null,
+    chatUnread: comments.filter((c) => c.userId !== me.id && (!read[0] || c.createdAt > read[0].lastReadAt)).length,
   };
 }
 

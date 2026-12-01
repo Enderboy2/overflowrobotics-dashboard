@@ -6,7 +6,7 @@ import { Minus, Package, Plus, Search } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Badge, Button, Chip, Dialog, Dot, Empty, Field, IconButton, Select, useAction } from "@/components/ui";
 import { adjustItem, deleteItem, saveItem } from "@/lib/actions/misc";
-import { isLead, managedSubteams } from "@/lib/perm";
+import { isExec, isLead, managedSubteams } from "@/lib/perm";
 import { ago, cn, money } from "@/lib/utils";
 
 type Item = {
@@ -144,8 +144,8 @@ export function InventoryClient({ items, currency }: { items: Item[]; currency: 
 function ItemDialog({ item, currency, onClose }: { item?: Item; currency: string; onClose: () => void }) {
   const { me, dir } = useApp();
   const { run, pending } = useAction();
-  const teams = me.isAdmin ? dir.teams : dir.teams.filter((t) => managedSubteams(me).includes(t.id));
-  const canEdit = !item || me.isAdmin || (item.subteamId ? managedSubteams(me).includes(item.subteamId) : isLead(me));
+  const teams = isExec(me) ? dir.teams : dir.teams.filter((t) => managedSubteams(me).includes(t.id));
+  const canEdit = !item || isExec(me) || (item.subteamId ? managedSubteams(me).includes(item.subteamId) : isLead(me));
   const [f, setF] = React.useState(() => ({
     name: item?.name ?? "",
     partNumber: item?.partNumber ?? "",
@@ -209,7 +209,7 @@ function ItemDialog({ item, currency, onClose }: { item?: Item; currency: string
         </Field>
         <Field label="Subteam">
           <Select value={f.subteamId} onChange={(e) => set({ subteamId: e.target.value })}>
-            {me.isAdmin && <option value="">Shared</option>}
+            {isExec(me) && <option value="">Shared</option>}
             {(item?.subteamId && !teams.some((t) => t.id === item.subteamId) ? dir.teams : teams).map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}

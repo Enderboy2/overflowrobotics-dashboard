@@ -24,10 +24,17 @@ import {
   Monitor,
   Square,
   ChartGantt,
+  GraduationCap,
+  CalendarClock,
+  School,
+  BookOpen,
+  Factory,
+  Building2,
+  Camera,
 } from "lucide-react";
 import { useApp } from "./app-context";
 import { cn, hours } from "@/lib/utils";
-import { isLead, seesFinance } from "@/lib/perm";
+import { EXEC_LABEL, inDivision, isExec, isFinance, isLead, managesDivision, seesFinance } from "@/lib/perm";
 import { Avatar, Kbd, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, ToastProvider, useAction } from "./ui";
 import { logout } from "@/lib/actions/misc";
 import { stopTimer } from "@/lib/actions/tasks";
@@ -169,22 +176,45 @@ function Sidebar({ unread, timer, onSearch }: { unread: number; timer: Timer; on
         </div>
         <Section title="Workspace">
           <NavLink href="/tasks" icon={<Layers />} label="All tasks" />
-          <NavLink href="/projects" icon={<FolderKanban />} label="Projects" />
           <NavLink href="/timeline" icon={<ChartGantt />} label="Timeline" />
           <NavLink href="/calendar" icon={<CalendarDays />} label="Calendar" />
           <NavLink href="/people" icon={<Users />} label="People" />
         </Section>
-        <Section title="Subteams">
+        <Section title="ROV team">
           {[...dir.teams]
-            .sort((a, b) => Number(myTeams.has(b.id)) - Number(myTeams.has(a.id)))
+            .filter((t) => t.division === "rov")
+            .sort((a, b) => Number(myTeams.has(b.id)) - Number(myTeams.has(a.id)) || a.sort - b.sort)
             .map((t) => (
               <NavLink key={t.id} href={`/teams/${t.slug}`} color={t.color} label={t.name} />
             ))}
+          <NavLink href="/projects" icon={<FolderKanban />} label="ROV projects" />
+        </Section>
+        {(inDivision(me, "tis") || isFinance(me) || managesDivision(me, "shared")) && (
+          <Section title="Tech in Schools">
+            <NavLink href="/tis" exact icon={<GraduationCap />} label="Overview" />
+            <NavLink href="/tis/schedule" icon={<CalendarClock />} label="Schedule" />
+            <NavLink href="/tis/schools" icon={<School />} label="Schools" />
+            <NavLink href="/tis/curriculum" icon={<BookOpen />} label="Curriculum" />
+          </Section>
+        )}
+        {(inDivision(me, "industry") || isFinance(me)) && (
+          <Section title="Industry">
+            <NavLink href="/industry" exact icon={<Factory />} label="Projects" />
+            <NavLink href="/industry/clients" icon={<Building2 />} label="Clients" />
+          </Section>
+        )}
+        <Section title="Media">
+          {dir.teams
+            .filter((t) => t.division === "shared")
+            .map((t) => (
+              <NavLink key={t.id} href={`/teams/${t.slug}`} color={t.color} label={t.name} />
+            ))}
+          {(inDivision(me, "shared") || managesDivision(me, "tis")) && <NavLink href="/coverage" icon={<Camera />} label="Coverage" />}
         </Section>
         <Section title="Operations">
           <NavLink href="/finance" icon={<Wallet />} label={seesFinance(me) ? "Finance" : "Purchases"} />
           <NavLink href="/inventory" icon={<Package />} label="Inventory" />
-          {me.isAdmin && <NavLink href="/admin" icon={<Shield />} label="Admin" />}
+          {isExec(me) && <NavLink href="/admin" icon={<Shield />} label="Admin" />}
         </Section>
       </nav>
 
@@ -252,7 +282,7 @@ function UserMenu() {
             <Avatar id={me.id} name={me.name} size={26} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-medium">{me.name}</span>
-              <span className="block truncate text-[11.5px] text-subtle">{me.isAdmin ? "Admin" : (me.title ?? team?.name ?? "Member")}</span>
+              <span className="block truncate text-[11.5px] text-subtle">{me.exec ? EXEC_LABEL[me.exec] : isExec(me) ? "Admin" : (me.title ?? team?.name ?? "Member")}</span>
             </span>
           </button>
         </MenuTrigger>

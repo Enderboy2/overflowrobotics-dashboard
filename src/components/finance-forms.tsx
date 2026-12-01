@@ -4,11 +4,11 @@ import * as React from "react";
 import { Paperclip, Plus, Trash2, X } from "lucide-react";
 import { useApp, type Settings } from "./app-context";
 import { Button, Dialog, Field, IconButton, Select, Toggle, useAction, useToast } from "./ui";
-import { deleteSponsor, deleteTransaction, orderRequest, saveRequest, saveSponsor, saveTransaction, uploadReceipt } from "@/lib/actions/finance";
-import { SPONSOR_STATUSES } from "@/lib/meta";
-import { isFinance, managedSubteams } from "@/lib/perm";
+import { deleteReceivable, deleteSponsor, deleteTransaction, orderRequest, receiveReceivable, saveReceivable, saveRequest, saveSponsor, saveTransaction, uploadReceipt } from "@/lib/actions/finance";
+import { DIVISIONS, SPONSOR_STATUSES } from "@/lib/meta";
+import { isExec, isFinance, managedSubteams } from "@/lib/perm";
 import { money, todayISO } from "@/lib/utils";
-import type { RequestItem, SponsorStatus } from "@/db/schema";
+import type { Division, MoneyDivision, RequestItem, SponsorStatus } from "@/db/schema";
 
 export type Tx = {
   id: string;
@@ -28,7 +28,18 @@ export type Tx = {
   reimbursement: "none" | "pending" | "reimbursed";
   receiptId: string | null;
   notes: string | null;
+  division: MoneyDivision;
+  accountId: string | null;
+  schoolId: string | null;
+  receivableId: string | null;
   createdAt: string;
+};
+
+export type TxRefs = {
+  sponsors: { id: string; name: string }[];
+  tasks: { id: string; number: number; title: string; subteamId: string }[];
+  schools: { id: string; name: string }[];
+  accounts: { id: string; name: string }[];
 };
 
 export const METHODS = ["Cash", "Bank transfer", "InstaPay", "Card", "Vodafone Cash", "Cheque", "Other"];
@@ -77,36 +88,29 @@ export function ReceiptField({ value, onChange }: { value: string | null; onChan
   );
 }
 
-export function TxDialog({
-  tx,
-  settings,
-  sponsors,
-  tasks,
-  onClose,
-}: {
-  tx?: Tx;
-  settings: Settings;
-  sponsors: { id: string; name: string }[];
-  tasks: { id: string; number: number; title: string; subteamId: string }[];
-  onClose: () => void;
-}) {
+export function TxDialog({ tx, settings, refs, onClose }: { tx?: Tx; settings: Settings; refs: TxRefs; onClose: () => void }) {
   const { me, dir, activePeople, taskKey } = useApp();
   const { run, pending } = useAction();
   const fin = isFinance(me);
   const myTeams = managedSubteams(me);
-  const canEdit = !tx || fin || (tx.type === "expense" && !!tx.subteamId && myTeams.includes(tx.subteamId));
+  const myDivisions = [...new Set(me.memberships.filter((m) => m.role !== "member").map((m) => m.division))];
+  const canEdit = !tx || fin || (tx.type === "expense" && ((!!tx.subteamId && myTeams.includes(tx.subteamId)) || myDivisions.includes(tx.division as Division)));
+  const firstDivision = (tx?.division ?? (fin ? "general" : (myDivisions[0] ?? "rov"))) as MoneyDivision;
   const [f, setF] = React.useState(() => ({
     type: tx?.type ?? ("expense" as "income" | "expense"),
+    division: firstDivision,
     amount: tx?.amount?.toString() ?? "",
     date: tx?.date ?? todayISO(),
     description: tx?.description ?? "",
     category: tx?.category ?? settings.expenseCategories[0],
     vendor: tx?.vendor ?? "",
     method: tx?.method ?? "",
-    subteamId: tx?.subteamId ?? (fin ? "" : (myTeams[0] ?? "")),
+    accountId: tx?.accountId ?? refs.accounts[0]?.id ?? "",
+    subteamId: tx?.subteamId ?? (fin ? "" : (dir.teams.find((t) => t.division === firstDivision && myTeams.includes(t.id))?.id ?? "")),
     projectId: tx?.projectId ?? "",
     taskId: tx?.taskId ?? "",
     sponsorId: tx?.sponsorId ?? "",
+    schoolId: tx?.schoolId ?? "",
     requestId: tx?.requestId ?? null,
     paidBy: tx?.paidBy ?? "",
     reimbursement: tx?.reimbursement ?? ("none" as Tx["reimbursement"]),
@@ -115,7 +119,10 @@ export function TxDialog({
   }));
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const cats = f.type === "income" ? settings.incomeCategories : settings.expenseCategories;
-  const teamTasks = tasks.filter((t) => !f.subteamId || t.subteamId === f.subteamId);
+  const units = dir.teams.filter((t) => (f.division === "general" ? false : t.division === f.division) && (fin || myTeams.includes(t.id) || myDivisions.includes(t.division)));
+  const projects = dir.projects.filter((p) => (f.division === "industry" ? p.division === "industry" : f.division === "rov" || f.division === "shared" ? p.division !== "industry" : true));
+  const teamTasks = refs.tasks.filter((t) => (f.subteamId ? t.subteamId === f.subteamId : units.some((u) => u.id === t.subteamId)));
+  const divisions = DIVISIONS.filter((d) => fin || myDivisions.includes(d.id as Division));
   return (
     <Dialog
       open
@@ -176,10 +183,91 @@ export function TxDialog({
         <Field label="Date">
           <input type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} className="input" />
         </Field>
+        <Field label="Belongs to">
+          <Select value={f.division} onChange={(e) => set({ division: e.target.value as MoneyDivision, subteamId: "", projectId: "", taskId: "", schoolId: "" })}>
+            {divisions.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <Field label="Category">
           <Select value={f.category} onChange={(e) => set({ category: e.target.value })}>
             {[...new Set([...cats, f.category])].map((c) => (
               <option key={c}>{c}</option>
+            ))}
+          </Select>
+        </Field>
+        {units.length > 0 && (
+          <Field label="Unit">
+            <Select value={f.subteamId} onChange={(e) => set({ subteamId: e.target.value, taskId: "" })}>
+              {(fin || myDivisions.includes(f.division as Division)) && <option value="">Whole {DIVISIONS.find((d) => d.id === f.division)?.short}</option>}
+              {units.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {f.division === "tis" ? (
+          <Field label="School">
+            <Select value={f.schoolId} onChange={(e) => set({ schoolId: e.target.value })}>
+              <option value="">None</option>
+              {refs.schools.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : f.division !== "general" ? (
+          <Field label="Project">
+            <Select value={f.projectId} onChange={(e) => set({ projectId: e.target.value })}>
+              <option value="">None</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+        {f.type === "expense" && teamTasks.length > 0 && f.division !== "general" && (
+          <Field label="Task">
+            <Select value={f.taskId} onChange={(e) => set({ taskId: e.target.value })}>
+              <option value="">None</option>
+              {teamTasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {taskKey(t)} {t.title}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {f.type === "income" && (
+          <Field label="Sponsor">
+            <Select value={f.sponsorId} onChange={(e) => set({ sponsorId: e.target.value })}>
+              <option value="">None</option>
+              {refs.sponsors.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label={f.type === "income" ? "From" : "Vendor"}>
+          <input value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} className="input" />
+        </Field>
+        <Field label={f.type === "income" ? "Into account" : "From account"}>
+          <Select value={f.accountId} onChange={(e) => set({ accountId: e.target.value })}>
+            <option value="">—</option>
+            {refs.accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
             ))}
           </Select>
         </Field>
@@ -191,54 +279,6 @@ export function TxDialog({
             ))}
           </Select>
         </Field>
-        <Field label={f.type === "income" ? "From" : "Vendor"}>
-          <input value={f.vendor} onChange={(e) => set({ vendor: e.target.value })} className="input" />
-        </Field>
-        <Field label="Subteam">
-          <Select value={f.subteamId} onChange={(e) => set({ subteamId: e.target.value, taskId: "" })}>
-            {fin && <option value="">General (team-wide)</option>}
-            {dir.teams
-              .filter((t) => fin || myTeams.includes(t.id))
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-          </Select>
-        </Field>
-        <Field label="Project">
-          <Select value={f.projectId} onChange={(e) => set({ projectId: e.target.value })}>
-            <option value="">None</option>
-            {dir.projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {f.type === "expense" ? (
-          <Field label="Task">
-            <Select value={f.taskId} onChange={(e) => set({ taskId: e.target.value })}>
-              <option value="">None</option>
-              {teamTasks.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {taskKey(t)} {t.title}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : (
-          <Field label="Sponsor">
-            <Select value={f.sponsorId} onChange={(e) => set({ sponsorId: e.target.value })}>
-              <option value="">None</option>
-              {sponsors.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
         {f.type === "expense" && (
           <>
             <Field label="Paid out of pocket by">
@@ -302,7 +342,7 @@ export function RequestDialog({
 }) {
   const { me, dir, taskKey } = useApp();
   const { run, pending } = useAction();
-  const myTeams = me.isAdmin || isFinance(me) ? dir.teams : dir.teams.filter((t) => me.memberships.some((m) => m.subteamId === t.id));
+  const myTeams = isExec(me) || isFinance(me) ? dir.teams : dir.teams.filter((t) => me.memberships.some((m) => m.subteamId === t.id));
   const [f, setF] = React.useState(() => ({
     title: draft.title ?? "",
     justification: draft.justification ?? "",
@@ -322,7 +362,7 @@ export function RequestDialog({
       open
       onOpenChange={(v) => !v && onClose()}
       title={draft.id ? "Edit purchase request" : "Request a purchase"}
-      description={draft.id ? undefined : "Your subteam head approves it first, then finance."}
+      description={draft.id ? undefined : "Your head or subhead approves it first, then the CEO, CFO or Operations."}
       wide
       footer={
         <>
@@ -593,6 +633,215 @@ export function SponsorDialog({ sponsor, currency, onClose }: { sponsor?: Sponso
         </Field>
         <Field label="Notes" className="sm:col-span-2">
           <textarea rows={3} value={f.notes} onChange={(e) => set({ notes: e.target.value })} className="input" placeholder="Deliverables promised (logo on ROV, social posts…), meeting notes" />
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+/* ───────── Expected income ───────── */
+
+export type Receivable = {
+  id: string;
+  division: MoneyDivision;
+  title: string;
+  amount: number;
+  dueDate: string | null;
+  status: "expected" | "invoiced" | "received" | "cancelled";
+  schoolId: string | null;
+  sessionId: string | null;
+  projectId: string | null;
+  phaseId: string | null;
+  sponsorId: string | null;
+  transactionId: string | null;
+  notes: string | null;
+  receivedAt: string | null;
+};
+
+export function ReceivableDialog({
+  item,
+  defaults,
+  refs,
+  onClose,
+}: {
+  item?: Receivable;
+  defaults?: Partial<Receivable>;
+  refs: { schools: { id: string; name: string }[]; phases: { id: string; name: string }[]; sponsors: { id: string; name: string }[] };
+  onClose: () => void;
+}) {
+  const { me, dir, settings } = useApp();
+  const { run, pending } = useAction();
+  const fin = isFinance(me);
+  const myDivisions = [...new Set(me.memberships.filter((m) => m.role !== "member").map((m) => m.division))];
+  const base = { ...defaults, ...item };
+  const [f, setF] = React.useState(() => ({
+    division: (base.division ?? (fin ? "general" : myDivisions[0] ?? "general")) as MoneyDivision,
+    title: base.title ?? "",
+    amount: base.amount?.toString() ?? "",
+    dueDate: base.dueDate ?? "",
+    status: (base.status === "received" ? "expected" : base.status ?? "expected") as "expected" | "invoiced" | "cancelled",
+    schoolId: base.schoolId ?? "",
+    projectId: base.projectId ?? "",
+    phaseId: base.phaseId ?? "",
+    sponsorId: base.sponsorId ?? "",
+    notes: base.notes ?? "",
+  }));
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const locked = item?.status === "received";
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title={item ? item.title : "Expected payment"}
+      description={locked ? "Already received. Edit the income transaction instead." : "Money we expect to receive. Record it as received when it arrives."}
+      wide
+      footer={
+        locked ? undefined : (
+          <>
+            {item && (
+              <Button variant="danger" className="mr-auto" onClick={() => confirm("Delete this expected payment?") && run(() => deleteReceivable(item.id), { then: onClose })}>
+                Delete
+              </Button>
+            )}
+            <Button onClick={onClose}>Cancel</Button>
+            <Button
+              variant="primary"
+              disabled={pending || !f.title.trim() || !Number(f.amount)}
+              onClick={() => run(() => saveReceivable(item?.id ?? null, { ...f, amount: Number(f.amount) }), { success: "Saved", then: (r) => r.ok && onClose() })}
+            >
+              Save
+            </Button>
+          </>
+        )
+      }
+    >
+      <fieldset disabled={locked} className="grid gap-3 pb-3 sm:grid-cols-2">
+        <Field label="What for" className="sm:col-span-2">
+          <input autoFocus value={f.title} onChange={(e) => set({ title: e.target.value })} className="input" placeholder="e.g. Deposit (30%), Term 1 fees" />
+        </Field>
+        <Field label={`Amount (${settings.currency})`}>
+          <input type="number" min={0} value={f.amount} onChange={(e) => set({ amount: e.target.value })} className="input tabular" />
+        </Field>
+        <Field label="Expected by">
+          <input type="date" value={f.dueDate} onChange={(e) => set({ dueDate: e.target.value })} className="input" />
+        </Field>
+        <Field label="Belongs to">
+          <Select value={f.division} onChange={(e) => set({ division: e.target.value as MoneyDivision })} disabled={!!defaults?.division && !fin}>
+            {DIVISIONS.filter((d) => fin || myDivisions.includes(d.id as Division) || d.id === f.division).map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Status">
+          <Select value={f.status} onChange={(e) => set({ status: e.target.value as typeof f.status })}>
+            <option value="expected">Expected</option>
+            <option value="invoiced">Invoiced / requested</option>
+            <option value="cancelled">Cancelled</option>
+          </Select>
+        </Field>
+        {f.division === "tis" && (
+          <Field label="School">
+            <Select value={f.schoolId} onChange={(e) => set({ schoolId: e.target.value })}>
+              <option value="">—</option>
+              {refs.schools.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {f.division === "industry" && (
+          <>
+            <Field label="Project">
+              <Select value={f.projectId} onChange={(e) => set({ projectId: e.target.value })}>
+                <option value="">—</option>
+                {dir.projects
+                  .filter((p) => p.division === "industry")
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+            <Field label="Due at phase">
+              <Select value={f.phaseId} onChange={(e) => set({ phaseId: e.target.value })}>
+                <option value="">—</option>
+                {refs.phases.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </>
+        )}
+        {(f.division === "rov" || f.division === "general") && refs.sponsors.length > 0 && (
+          <Field label="Sponsor">
+            <Select value={f.sponsorId} onChange={(e) => set({ sponsorId: e.target.value })}>
+              <option value="">—</option>
+              {refs.sponsors.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label="Notes" className="sm:col-span-2">
+          <textarea rows={2} value={f.notes} onChange={(e) => set({ notes: e.target.value })} className="input" />
+        </Field>
+      </fieldset>
+    </Dialog>
+  );
+}
+
+export function ReceiveDialog({ item, accounts, onClose }: { item: Receivable; accounts: { id: string; name: string }[]; onClose: () => void }) {
+  const { settings } = useApp();
+  const { run, pending } = useAction();
+  const [f, setF] = React.useState({ date: todayISO(), amount: String(item.amount), accountId: accounts[0]?.id ?? "", method: "Bank transfer" });
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title="Record payment received"
+      description={item.title}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={pending} onClick={() => run(() => receiveReceivable(item.id, { ...f, amount: Number(f.amount) }), { success: "Payment recorded", then: (r) => r.ok && onClose() })}>
+            Record {money(Number(f.amount) || 0, settings.currency)}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3 pb-3 sm:grid-cols-2">
+        <Field label={`Amount received (${settings.currency})`}>
+          <input type="number" value={f.amount} onChange={(e) => set({ amount: e.target.value })} className="input tabular" />
+        </Field>
+        <Field label="Date">
+          <input type="date" value={f.date} onChange={(e) => set({ date: e.target.value })} className="input" />
+        </Field>
+        <Field label="Into account">
+          <Select value={f.accountId} onChange={(e) => set({ accountId: e.target.value })}>
+            <option value="">—</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Method">
+          <Select value={f.method} onChange={(e) => set({ method: e.target.value })}>
+            {METHODS.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </Select>
         </Field>
       </div>
     </Dialog>

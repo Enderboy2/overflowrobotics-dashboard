@@ -12,7 +12,7 @@ import { ActivityFeed, type ActivityItem } from "@/components/lists";
 import { BudgetMeter } from "@/components/charts";
 import { RichText } from "@/components/task-detail";
 import { EVENT_TYPES, PROJECT_STATUSES, REQUEST_STATUSES, isClosed } from "@/lib/meta";
-import { manages } from "@/lib/perm";
+import { isExec, manages } from "@/lib/perm";
 import { daysUntil, hours, longDate, money } from "@/lib/utils";
 import type { TaskRow } from "@/lib/data";
 
@@ -45,7 +45,7 @@ export function ProjectClient({
   const est = mine.reduce((a, x) => a + (x.estimateHours ?? 0), 0);
   const logged = mine.reduce((a, x) => a + x.minutes, 0);
   const spent = txs.filter((x) => x.type === "expense").reduce((a, x) => a + x.amount, 0);
-  const canEdit = p.subteamId ? manages(me, p.subteamId) : me.isAdmin;
+  const canEdit = p.subteamId ? manages(me, p.subteamId) : isExec(me);
   const fmt = (n: number) => money(n, currency, { compact: true });
   return (
     <>

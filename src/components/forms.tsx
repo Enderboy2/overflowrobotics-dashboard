@@ -5,9 +5,9 @@ import { format } from "date-fns";
 import { useApp } from "./app-context";
 import { Button, Dialog, Field, Select, Toggle, useAction } from "./ui";
 import { deleteEvent, deleteProject, saveEvent, saveProject } from "@/lib/actions/misc";
-import { EVENT_TYPES, PROJECT_STATUSES } from "@/lib/meta";
-import { isLead, managedSubteams } from "@/lib/perm";
-import type { EventType, ProjectStatus } from "@/db/schema";
+import { DIVISIONS, EVENT_TYPES, PROJECT_STATUSES } from "@/lib/meta";
+import { isExec, isLead, managedSubteams } from "@/lib/perm";
+import type { Division, EventType, ProjectStatus } from "@/db/schema";
 
 export type ProjectData = {
   id: string;
@@ -24,12 +24,12 @@ export type ProjectData = {
 export function ProjectDialog({ project, open, onOpenChange, onSaved }: { project?: ProjectData; open: boolean; onOpenChange: (v: boolean) => void; onSaved?: (id: string) => void }) {
   const { dir, me, activePeople } = useApp();
   const { run, pending } = useAction();
-  const teams = me.isAdmin ? dir.teams : dir.teams.filter((t) => managedSubteams(me).includes(t.id));
+  const teams = isExec(me) ? dir.teams : dir.teams.filter((t) => managedSubteams(me).includes(t.id));
   const [f, setF] = React.useState(() => ({
     name: project?.name ?? "",
     description: project?.description ?? "",
     status: project?.status ?? ("active" as ProjectStatus),
-    subteamId: project?.subteamId ?? (me.isAdmin ? "" : (teams[0]?.id ?? "")),
+    subteamId: project?.subteamId ?? (isExec(me) ? "" : (teams[0]?.id ?? "")),
     leadId: project?.leadId ?? me.id,
     startDate: project?.startDate ?? "",
     targetDate: project?.targetDate ?? "",
@@ -93,7 +93,7 @@ export function ProjectDialog({ project, open, onOpenChange, onSaved }: { projec
         </Field>
         <Field label="Subteam">
           <Select value={f.subteamId} onChange={(e) => set({ subteamId: e.target.value })}>
-            {me.isAdmin && <option value="">Cross-team</option>}
+            {isExec(me) && <option value="">Cross-team</option>}
             {teams.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -146,6 +146,9 @@ export type EventData = {
   subteamId: string | null;
   projectId: string | null;
   createdBy: string | null;
+  division?: Division | null;
+  needsCoverage?: boolean;
+  staff?: { userId: string; role: string | null }[];
 };
 
 const local = (iso: string) => format(new Date(iso), "yyyy-MM-dd'T'HH:mm");
@@ -153,7 +156,7 @@ const local = (iso: string) => format(new Date(iso), "yyyy-MM-dd'T'HH:mm");
 export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?: EventData; defaultDate?: string; open: boolean; onOpenChange: (v: boolean) => void }) {
   const { dir, me } = useApp();
   const { run, pending } = useAction();
-  const canEdit = !event || me.isAdmin || (event.subteamId ? managedSubteams(me).includes(event.subteamId) : event.createdBy === me.id);
+  const canEdit = !event || isExec(me) || (event.subteamId ? managedSubteams(me).includes(event.subteamId) : event.createdBy === me.id);
   const start = defaultDate ? `${defaultDate}T18:00` : format(new Date(), "yyyy-MM-dd'T'18:00");
   const [f, setF] = React.useState(() => ({
     title: event?.title ?? "",
@@ -164,6 +167,8 @@ export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?
     allDay: event?.allDay ?? false,
     location: event?.location ?? "",
     subteamId: event?.subteamId ?? "",
+    division: (event?.division ?? "") as Division | "",
+    needsCoverage: event?.needsCoverage ?? false,
     projectId: event?.projectId ?? "",
   }));
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
@@ -194,6 +199,7 @@ export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?
                       endsAt: f.endsAt && !f.allDay ? new Date(f.endsAt).toISOString() : null,
                       subteamId: f.subteamId || null,
                       projectId: f.projectId || null,
+                      division: f.division || (f.subteamId ? (dir.teams.find((t) => t.id === f.subteamId)?.division ?? null) : null),
                     }),
                   { success: "Event saved", then: (r) => r.ok && onOpenChange(false) },
                 )
@@ -234,11 +240,21 @@ export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?
         <div className="sm:col-span-2">
           <Toggle checked={f.allDay} onChange={(v) => set({ allDay: v })} label="All day" />
         </div>
-        <Field label="Subteam">
+        <Field label="Part of">
+          <Select value={f.division} onChange={(e) => set({ division: e.target.value as Division | "", subteamId: "" })}>
+            <option value="">All of Overflow</option>
+            {DIVISIONS.filter((d) => d.id !== "general").map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Unit">
           <Select value={f.subteamId} onChange={(e) => set({ subteamId: e.target.value })}>
-            {(me.isAdmin || isLead(me)) && <option value="">Whole team</option>}
+            {(isExec(me) || isLead(me)) && <option value="">Whole {f.division ? DIVISIONS.find((d) => d.id === f.division)?.short : "team"}</option>}
             {dir.teams
-              .filter((t) => me.isAdmin || managedSubteams(me).includes(t.id) || t.id === f.subteamId)
+              .filter((t) => (!f.division || t.division === f.division) && (isExec(me) || managedSubteams(me).includes(t.id) || t.id === f.subteamId))
               .map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
@@ -259,7 +275,21 @@ export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?
         <Field label="Notes" className="sm:col-span-2">
           <textarea rows={3} value={f.description} onChange={(e) => set({ description: e.target.value })} className="input" placeholder="Agenda, what to bring…" />
         </Field>
+        <div className="sm:col-span-2">
+          <Toggle checked={f.needsCoverage} onChange={(needsCoverage) => set({ needsCoverage })} label="Needs media coverage (the media head assigns people on the Coverage page)" />
+        </div>
       </fieldset>
+      {event?.staff && event.staff.length > 0 && (
+        <div className="border-t border-line pb-3 pt-3 text-[13px]">
+          <span className="label">Covering</span>
+          {event.staff.map((x) => (
+            <span key={x.userId} className="mr-3">
+              {dir.people.find((p) => p.id === x.userId)?.name}
+              {x.role ? <span className="text-muted"> · {x.role}</span> : null}
+            </span>
+          ))}
+        </div>
+      )}
     </Dialog>
   );
 }

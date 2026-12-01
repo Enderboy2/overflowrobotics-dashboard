@@ -8,19 +8,32 @@ import { z } from "zod";
 import { getDb, schema as s } from "@/db";
 import { actor, deny } from "@/lib/auth";
 import { log } from "@/lib/log";
+import { isExec } from "@/lib/perm";
 import { safe } from "@/lib/safe";
 
 const done = () => revalidatePath("/", "layout");
 
+/** Admins and executives (CEO, CFO, Operations) manage accounts and settings. */
 async function admin() {
   const me = await actor();
-  if (!me.isAdmin) deny("Admins only.");
+  if (!isExec(me)) deny("Only admins, the CEO, CFO or Operations can do this.");
   return me;
 }
 
 const tempPassword = () => randomBytes(9).toString("base64url");
 
-const Memberships = z.array(z.object({ subteamId: z.string().uuid(), role: z.enum(["head", "cohead", "member"]) }));
+const Memberships = z.array(
+  z.object({
+    subteamId: z.string().uuid(),
+    role: z.enum(["head", "cohead", "member"]),
+    title: z
+      .string()
+      .trim()
+      .max(40)
+      .nullish()
+      .transform((v) => v || null),
+  }),
+);
 const UserInput = z.object({
   name: z.string().trim().min(1).max(80),
   email: z.string().trim().toLowerCase().email(),
@@ -32,6 +45,8 @@ const UserInput = z.object({
     .transform((v) => v || null),
   isAdmin: z.boolean(),
   financeAccess: z.boolean(),
+  exec: z.enum(["ceo", "cfo", "operations"]).nullish().transform((v) => v ?? null),
+  hourlyRate: z.number().min(0).nullish().transform((v) => v ?? null),
   memberships: Memberships,
 });
 
@@ -39,13 +54,14 @@ export async function createUser(input: z.input<typeof UserInput>) {
   return safe(async () => {
     const me = await admin();
     const v = UserInput.parse(input);
+    if (!me.isAdmin) v.isAdmin = false; // only site admins can create admins
     const db = await getDb();
     const [exists] = await db.select({ id: s.users.id }).from(s.users).where(eq(s.users.email, v.email));
     if (exists) deny("Someone with that email already exists.");
     const password = tempPassword();
     const [u] = await db
       .insert(s.users)
-      .values({ name: v.name, email: v.email, title: v.title, isAdmin: v.isAdmin, financeAccess: v.financeAccess, passwordHash: await bcrypt.hash(password, 10), mustChangePassword: true })
+      .values({ name: v.name, email: v.email, title: v.title, isAdmin: v.isAdmin, financeAccess: v.financeAccess, exec: v.exec, hourlyRate: v.hourlyRate, passwordHash: await bcrypt.hash(password, 10), mustChangePassword: true })
       .returning();
     if (v.memberships.length) await db.insert(s.memberships).values(v.memberships.map((m) => ({ ...m, userId: u.id })));
     await log(db, me.id, "user", u.id, "created", { name: v.name, email: v.email });
@@ -58,9 +74,10 @@ export async function updateUser(id: string, input: z.input<typeof UserInput>) {
   return safe(async () => {
     const me = await admin();
     const v = UserInput.parse(input);
-    if (id === me.id && !v.isAdmin) deny("You can't remove your own admin access.");
     const db = await getDb();
-    await db.update(s.users).set({ name: v.name, email: v.email, title: v.title, isAdmin: v.isAdmin, financeAccess: v.financeAccess }).where(eq(s.users.id, id));
+    if (!me.isAdmin) v.isAdmin = (await db.select({ a: s.users.isAdmin }).from(s.users).where(eq(s.users.id, id)))[0]?.a ?? false;
+    else if (id === me.id && !v.isAdmin) deny("You can't remove your own admin access.");
+    await db.update(s.users).set({ name: v.name, email: v.email, title: v.title, isAdmin: v.isAdmin, financeAccess: v.financeAccess, exec: v.exec, hourlyRate: v.hourlyRate }).where(eq(s.users.id, id));
     await db.delete(s.memberships).where(eq(s.memberships.userId, id));
     if (v.memberships.length) await db.insert(s.memberships).values(v.memberships.map((m) => ({ ...m, userId: id })));
     await log(db, me.id, "user", id, "updated", { memberships: v.memberships, isAdmin: v.isAdmin, financeAccess: v.financeAccess });
@@ -103,6 +120,7 @@ const TeamInput = z.object({
     .toUpperCase()
     .regex(/^[A-Z]{2,4}$/, "Code must be 2–4 letters"),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  division: z.enum(["rov", "tis", "industry", "shared"]),
   description: z
     .string()
     .trim()

@@ -22,7 +22,8 @@ export function shortDate(d: string | Date | null | undefined) {
   if (isToday(x)) return "Today";
   if (isTomorrow(x)) return "Tomorrow";
   if (isYesterday(x)) return "Yesterday";
-  return format(x, x.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy");
+  // only show the year when it's not obvious (more than ~10 months away)
+  return format(x, Math.abs(differenceInCalendarDays(x, new Date())) < 300 ? "MMM d" : "MMM d, yyyy");
 }
 export const longDate = (d: string | Date | null | undefined) => (d ? format(toDate(d), "EEE, MMM d, yyyy") : "");
 export const dateTime = (d: string | Date) => format(toDate(d), "MMM d, HH:mm");

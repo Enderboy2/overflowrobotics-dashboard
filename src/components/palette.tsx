@@ -3,13 +3,13 @@
 import * as React from "react";
 import * as RD from "@radix-ui/react-dialog";
 import { useRouter } from "next/navigation";
-import { CalendarDays, CircleUser, FolderKanban, House, Inbox, Layers, Package, Plus, Receipt, Search, Shield, Users, Wallet, ChartGantt, Settings } from "lucide-react";
+import { Camera, Factory, GraduationCap, CalendarDays, CircleUser, FolderKanban, House, Inbox, Layers, Package, Plus, Receipt, Search, Shield, Users, Wallet, ChartGantt, Settings } from "lucide-react";
 import { useApp } from "./app-context";
 import { useCreateTask } from "./task-create";
 import { Avatar, StatusIcon } from "./ui";
 import { paletteData } from "@/lib/actions/misc";
 import { cn } from "@/lib/utils";
-import { isLead } from "@/lib/perm";
+import { isExec, isLead } from "@/lib/perm";
 import type { TaskStatus } from "@/db/schema";
 
 type Item = { id: string; label: string; hint?: string; icon: React.ReactNode; run: () => void; group: string };
@@ -46,11 +46,18 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       { id: "timeline", label: "Timeline", icon: <ChartGantt />, run: go("/timeline"), group: "Go to" },
       { id: "calendar", label: "Calendar", icon: <CalendarDays />, run: go("/calendar"), group: "Go to" },
       { id: "people", label: "People", icon: <Users />, run: go("/people"), group: "Go to" },
+      { id: "tis", label: "Tech in Schools", icon: <GraduationCap />, run: go("/tis"), group: "Go to" },
+      { id: "tis-schedule", label: "TIS schedule", icon: <GraduationCap />, run: go("/tis/schedule"), group: "Go to" },
+      { id: "tis-payroll", label: "Instructor pay", icon: <GraduationCap />, run: go("/tis/payroll"), group: "Go to" },
+      { id: "tis-certs", label: "Certificates", icon: <GraduationCap />, run: go("/tis/certificates"), group: "Go to" },
+      { id: "industry", label: "Industry projects", icon: <Factory />, run: go("/industry"), group: "Go to" },
+      { id: "coverage", label: "Media coverage", icon: <Camera />, run: go("/coverage"), group: "Go to" },
+      { id: "expected", label: "Expected income", icon: <Wallet />, run: go("/finance/expected"), group: "Go to" },
       { id: "finance", label: "Finance", icon: <Wallet />, run: go("/finance"), group: "Go to" },
       { id: "requests", label: "Purchase requests", icon: <Receipt />, run: go("/finance/requests"), group: "Go to" },
       { id: "inventory", label: "Inventory", icon: <Package />, run: go("/inventory"), group: "Go to" },
       { id: "settings", label: "Settings", icon: <Settings />, run: go("/settings"), group: "Go to" },
-      ...(me.isAdmin ? [{ id: "admin", label: "Admin", icon: <Shield />, run: go("/admin"), group: "Go to" }] : []),
+      ...(isExec(me) ? [{ id: "admin", label: "Admin", icon: <Shield />, run: go("/admin"), group: "Go to" }] : []),
       ...dir.teams.map((t) => ({
         id: "team-" + t.id,
         label: t.name,

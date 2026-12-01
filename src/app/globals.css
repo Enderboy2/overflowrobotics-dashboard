@@ -135,3 +135,35 @@ textarea.input {
 .anim-fade { animation: in-fade 120ms ease-out; }
 .anim-slide { animation: in-slide 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .anim-pop { animation: in-pop 120ms ease-out; }
+
+/* Certificate printing */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #print-area,
+  #print-area * {
+    visibility: visible;
+  }
+  #print-area {
+    position: absolute;
+    inset: 0;
+    max-width: none;
+    padding: 0;
+    gap: 0;
+  }
+  #print-area .cert {
+    width: 297mm;
+    height: 210mm;
+    aspect-ratio: auto;
+    box-shadow: none;
+    break-after: page;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

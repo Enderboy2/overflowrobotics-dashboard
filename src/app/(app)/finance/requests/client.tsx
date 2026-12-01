@@ -9,7 +9,7 @@ import { Avatar, Badge, Button, Dialog, Dot, Empty, Toggle, useAction } from "@/
 import { OrderDialog, RequestDialog, type RequestDraft } from "@/components/finance-forms";
 import { cancelRequest, decideRequest, receiveRequest } from "@/lib/actions/finance";
 import { REQUEST_STATUSES } from "@/lib/meta";
-import { isFinance, manages } from "@/lib/perm";
+import { canApproveFinal, isFinance, manages } from "@/lib/perm";
 import { cn, dateTime, longDate, money, shortDate } from "@/lib/utils";
 import type { RequestRow } from "@/lib/queries";
 
@@ -20,7 +20,7 @@ export function RequestsClient({ rows, settings, tasks }: { rows: RequestRow[]; 
   const sp = useSearchParams();
   const router = useRouter();
   const path = usePathname();
-  const needsMe = (r: RequestRow) => (r.status === "pending" && manages(me, r.subteamId)) || (r.status === "head_approved" && isFinance(me)) || (r.status === "approved" && (isFinance(me) || manages(me, r.subteamId)));
+  const needsMe = (r: RequestRow) => (r.status === "pending" && manages(me, r.subteamId)) || (r.status === "head_approved" && canApproveFinal(me)) || (r.status === "approved" && (isFinance(me) || manages(me, r.subteamId)));
   const action = rows.filter(needsMe);
   const [tab, setTab] = React.useState<Tab>(action.length ? "action" : "open");
   const [draft, setDraft] = React.useState<Partial<RequestDraft> | null>(null);
@@ -64,7 +64,7 @@ export function RequestsClient({ rows, settings, tasks }: { rows: RequestRow[]; 
 
       {list.length === 0 ? (
         <Empty icon={<Receipt />} title={tab === "action" ? "Nothing needs your action" : "No purchase requests"}>
-          Need parts or tools? Request them here. Your head approves first, then finance, then the expense is recorded automatically.
+          Need parts or tools? Request them here. Your head or subhead approves first, then the CEO, CFO or Operations. Once ordered, the expense is recorded automatically.
         </Empty>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
@@ -112,8 +112,8 @@ function RequestDetail({ r, settings, tasks, onClose, onEdit }: { r: RequestRow;
   const task = tasks.find((t) => t.id === r.taskId);
   const fin = isFinance(me);
   const lead = manages(me, r.subteamId);
-  const canApprove = (r.status === "pending" && lead) || (r.status === "head_approved" && fin);
-  const canReject = (r.status === "pending" && lead) || (["pending", "head_approved", "approved"].includes(r.status) && fin);
+  const canApprove = (r.status === "pending" && lead) || (r.status === "head_approved" && canApproveFinal(me));
+  const canReject = (r.status === "pending" && lead) || (["pending", "head_approved", "approved"].includes(r.status) && canApproveFinal(me));
   const canOrder = r.status === "approved" && (fin || lead);
   const canReceive = r.status === "ordered" && (fin || lead || r.requestedBy === me.id);
   const canEdit = (r.requestedBy === me.id && r.status === "pending") || ((fin || lead) && !["ordered", "received"].includes(r.status));
@@ -122,7 +122,7 @@ function RequestDetail({ r, settings, tasks, onClose, onEdit }: { r: RequestRow;
   const steps = [
     { label: "Requested", who: r.requestedBy, at: r.createdAt, done: true },
     { label: "Head approval", who: r.headApprovedBy, at: r.headApprovedAt, done: !!r.headApprovedAt },
-    { label: "Finance approval", who: r.approvedBy, at: r.approvedAt, done: !!r.approvedAt },
+    { label: "Final approval", who: r.approvedBy, at: r.approvedAt, done: !!r.approvedAt },
     { label: "Ordered", done: ["ordered", "received"].includes(r.status) },
     { label: "Received", done: r.status === "received" },
   ];

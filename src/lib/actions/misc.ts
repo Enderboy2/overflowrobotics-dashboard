@@ -8,8 +8,8 @@ import { z } from "zod";
 import { getDb, schema as s } from "@/db";
 import type { ViewConfig } from "@/db/schema";
 import { actor, createSession, deny, destroySession } from "@/lib/auth";
-import { isLead, manages } from "@/lib/perm";
-import { log } from "@/lib/log";
+import { isExec, isLead, manages, managesDivision } from "@/lib/perm";
+import { log, notify } from "@/lib/log";
 import { safe } from "@/lib/safe";
 
 const done = () => revalidatePath("/", "layout");
@@ -106,7 +106,7 @@ export async function deleteView(id: string) {
   return safe(async () => {
     const me = await actor();
     const db = await getDb();
-    await db.delete(s.savedViews).where(and(eq(s.savedViews.id, id), me.isAdmin ? undefined : eq(s.savedViews.userId, me.id)));
+    await db.delete(s.savedViews).where(and(eq(s.savedViews.id, id), isExec(me) ? undefined : eq(s.savedViews.userId, me.id)));
     done();
   });
 }
@@ -123,23 +123,62 @@ const EventInput = z.object({
   location: optStr,
   subteamId: z.string().uuid().nullish(),
   projectId: z.string().uuid().nullish(),
+  division: z.enum(["rov", "tis", "industry", "shared"]).nullish(),
+  schoolId: z.string().uuid().nullish(),
+  needsCoverage: z.boolean().optional(),
 });
 
 export async function saveEvent(id: string | null, input: z.input<typeof EventInput>) {
   return safe(async () => {
     const me = await actor();
     const v = EventInput.parse(input);
-    if (v.subteamId ? !manages(me, v.subteamId) : !isLead(me)) deny("Only heads and co-heads can manage events.");
+    if (v.subteamId ? !manages(me, v.subteamId) : !isLead(me)) deny("Only heads and subheads can manage events.");
     const db = await getDb();
     const row = {
       ...v,
       subteamId: v.subteamId ?? null,
       projectId: v.projectId ?? null,
+      division: v.division ?? null,
+      schoolId: v.schoolId ?? null,
+      needsCoverage: v.needsCoverage ?? false,
       startsAt: new Date(v.startsAt),
       endsAt: v.endsAt ? new Date(v.endsAt) : null,
     };
     if (id) await db.update(s.events).set(row).where(eq(s.events.id, id));
-    else await db.insert(s.events).values({ ...row, createdBy: me.id });
+    else id = (await db.insert(s.events).values({ ...row, createdBy: me.id }).returning())[0].id;
+    if (row.needsCoverage) {
+      const mediaLeads = (
+        await db
+          .select({ userId: s.memberships.userId, role: s.memberships.role, division: s.subteams.division })
+          .from(s.memberships)
+          .innerJoin(s.subteams, eq(s.subteams.id, s.memberships.subteamId))
+      ).filter((m) => m.division === "shared" && m.role !== "member");
+      await notify(db, me.id, mediaLeads.map((m) => m.userId), { title: `Coverage needed: ${v.title}`, body: new Date(v.startsAt).toDateString(), href: "/coverage" });
+    }
+    done();
+    return id;
+  });
+}
+
+/** Media head (or the event's managers) assign who covers an event. */
+export async function setEventCoverage(eventId: string, staff: { userId: string; role: string | null }[], needsCoverage: boolean) {
+  return safe(async () => {
+    const me = await actor();
+    const db = await getDb();
+    const [e] = await db.select().from(s.events).where(eq(s.events.id, eventId));
+    if (!e) deny("Event not found");
+    const canEvent = e.subteamId ? manages(me, e.subteamId) : isLead(me);
+    if (!managesDivision(me, "shared") && !canEvent) deny("Only the media head or this event's leads can assign coverage.");
+    const v = z.array(z.object({ userId: z.string().uuid(), role: z.string().trim().max(40).nullable() })).parse(staff);
+    const before = (await db.select().from(s.eventStaff).where(eq(s.eventStaff.eventId, eventId))).map((x) => x.userId);
+    await db.delete(s.eventStaff).where(eq(s.eventStaff.eventId, eventId));
+    if (v.length) await db.insert(s.eventStaff).values(v.map((x) => ({ ...x, eventId })));
+    await db.update(s.events).set({ needsCoverage }).where(eq(s.events.id, eventId));
+    await notify(db, me.id, v.filter((x) => !before.includes(x.userId)).map((x) => x.userId), {
+      title: `You're covering ${e.title}`,
+      body: `${e.startsAt.toDateString()}${e.location ? ` · ${e.location}` : ""}`,
+      href: "/coverage",
+    });
     done();
   });
 }
@@ -150,7 +189,7 @@ export async function deleteEvent(id: string) {
     const db = await getDb();
     const [e] = await db.select().from(s.events).where(eq(s.events.id, id));
     if (!e) return;
-    if (e.subteamId ? !manages(me, e.subteamId) : !(me.isAdmin || e.createdBy === me.id)) deny();
+    if (e.subteamId ? !manages(me, e.subteamId) : !(isExec(me) || e.createdBy === me.id)) deny();
     await db.delete(s.events).where(eq(s.events.id, id));
     done();
   });
@@ -173,12 +212,12 @@ export async function saveProject(id: string | null, input: z.input<typeof Proje
   return safe(async () => {
     const me = await actor();
     const v = ProjectInput.parse(input);
-    if (v.subteamId ? !manages(me, v.subteamId) : !me.isAdmin) deny("Cross-team projects can only be managed by admins.");
+    if (v.subteamId ? !manages(me, v.subteamId) : !isExec(me)) deny("Cross-team projects can only be managed by admins.");
     const db = await getDb();
     const row = { ...v, subteamId: v.subteamId ?? null, leadId: v.leadId ?? null, startDate: v.startDate ?? null, targetDate: v.targetDate ?? null, budget: v.budget ?? null };
     if (id) {
       const [p] = await db.select().from(s.projects).where(eq(s.projects.id, id));
-      if (p?.subteamId ? !manages(me, p.subteamId) : !me.isAdmin) deny();
+      if (p?.subteamId ? !manages(me, p.subteamId) : !isExec(me)) deny();
       await db.update(s.projects).set(row).where(eq(s.projects.id, id));
       await log(db, me.id, "project", id, "updated");
       done();
@@ -197,7 +236,7 @@ export async function deleteProject(id: string) {
     const db = await getDb();
     const [p] = await db.select().from(s.projects).where(eq(s.projects.id, id));
     if (!p) return;
-    if (p.subteamId ? !manages(me, p.subteamId) : !me.isAdmin) deny();
+    if (p.subteamId ? !manages(me, p.subteamId) : !isExec(me)) deny();
     await db.delete(s.projects).where(eq(s.projects.id, id));
     await log(db, me.id, "project", id, "deleted", { name: p.name });
     done();
@@ -223,7 +262,7 @@ export async function saveItem(id: string | null, input: z.input<typeof ItemInpu
   return safe(async () => {
     const me = await actor();
     const v = ItemInput.parse(input);
-    if (v.subteamId ? !manages(me, v.subteamId) : !isLead(me)) deny("Only heads and co-heads can edit inventory.");
+    if (v.subteamId ? !manages(me, v.subteamId) : !isLead(me)) deny("Only heads and subheads can edit inventory.");
     const db = await getDb();
     const row = { ...v, subteamId: v.subteamId ?? null, unitCost: v.unitCost ?? null, updatedAt: new Date() };
     if (id) await db.update(s.inventory).set(row).where(eq(s.inventory.id, id));
@@ -252,7 +291,7 @@ export async function deleteItem(id: string) {
     const db = await getDb();
     const [it] = await db.select().from(s.inventory).where(eq(s.inventory.id, id));
     if (!it) return;
-    if (it.subteamId ? !manages(me, it.subteamId) : !me.isAdmin) deny();
+    if (it.subteamId ? !manages(me, it.subteamId) : !isExec(me)) deny();
     await db.delete(s.inventory).where(eq(s.inventory.id, id));
     done();
   });

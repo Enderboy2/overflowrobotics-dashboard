@@ -4,28 +4,29 @@ Internal dashboard for Overflow Robotics: tasks, projects, calendar, people, fin
 
 ## What's inside
 
+Overflow runs three parts: the **ROV team** (Mechanical, Hardware, Software), **Tech in Schools (TIS)**, and **Industry**. **Media** serves all three. Everything shares one task system, one calendar and one set of books.
+
 | Area | What it does |
 |---|---|
-| **Home** | Your focus list, due-soon and overdue tasks, hours logged, approvals waiting on you, upcoming events, team pulse (for leads), and finance snapshot (for finance). |
-| **Tasks** | List, Board (drag and drop), Calendar and Timeline (Gantt) views. Filters for status, priority, assignee, subteam, project, label and due date. Group by, sort, saved views (personal or team-wide), shareable URLs, bulk edit, and CSV export. |
-| **Task detail** | Subtasks, dependencies ("blocked by"), attachments, comments with @mentions, a full activity history, time tracking (timer or manual), estimate vs. logged, and linked purchase requests and expenses. |
-| **Projects** | Progress, overdue count, time, budget vs. spent, linked events and activity. |
-| **Subteams** | Per-subteam stats, member workload, budget meter, events, and a task board. |
-| **Calendar** | Meetings, pool tests, deadlines and competitions, with task due dates overlaid. |
-| **People** | Directory with workload; profile pages with a time-logged heatmap. |
-| **Finance** | Cash flow, budget vs. spent per subteam, spending by category, and a full ledger with receipts and CSV export. Purchase requests go through head approval, then finance approval, then ordered (which books the expense), then received (which can add the items to inventory). Also reimbursements (who is owed money), season budgets, and a sponsor pipeline. |
-| **Inventory** | Parts and tools with low-stock alerts and quick +/- buttons. Received purchases flow in automatically. |
-| **Inbox** | Notifications for assignments, status changes, comments, mentions and approvals. |
-| **Admin** | Create accounts, set subteam roles, give finance or admin access, reset passwords, deactivate members, edit subteams, change settings (currency, season, categories, labels), and view the audit log. |
+| **Home** | Your focus list, your TIS sessions and reports due, approvals waiting on you, team pulse, upcoming events. |
+| **Tasks** | List, Board, Calendar and Timeline views across every unit and project. You get filters, grouping, saved views, bulk edit, CSV export, subtasks, dependencies, time tracking, comments and attachments. |
+| **ROV team** | A page per unit, plus ROV projects with progress, budget and linked spending. |
+| **TIS** | Schools, each with its own payment plan, a lead instructor and assistants. Instructors can work at several schools, each with their own hourly rate there. Also includes the curriculum (lessons with duration, objectives, materials and a content link) and classes (student *counts* only). There's weekly scheduling that follows the curriculum, and session reports. **Marking a session delivered books each instructor's pay and the school's charge.** The CFO pays instructors from **Payroll**. Instructors see their own earnings. |
+| **Certificates** | Issue a class's certificates in one go and print them or save as PDF. Each one has a unique code and QR code. Anyone can verify it at `/verify` without logging in. Student names are never stored, only a salted fingerprint that can confirm a name. |
+| **Industry** | Clients (factories) and a project pipeline with phases you can rename. Each project has a brainstorm board (ideas scored on feasibility and impact, with votes, that can be turned into tasks), site visit and decision notes, deployed devices with service dates, tasks, and payment milestones tied to phases. |
+| **Media coverage** | Events and TIS sessions marked "needs coverage" show up for the Media head, who assigns people. They're notified. |
+| **Finance** | Money is tagged by division (ROV, TIS, Industry, Media, General), so each part has its own income, spending, net and budget. Includes accounts (bank, cash box, InstaPay) with balances, and transfers between accounts or divisions. **Expected income** covers school charges, industry milestones and sponsor installments, with "mark received". There's a forecast for the coming months, purchase requests (head → CEO/CFO/Operations → ordered, which books the expense → received, which can add the items to inventory), reimbursements, budgets and income targets per division, and sponsors. |
+| **Inventory, People, Calendar, Inbox, Admin** | As before. Admin now sets executive roles, subhead titles and teaching rates. |
 
-Press `⌘K` / `Ctrl+K` anywhere to search or jump. Press `C` to create a task (heads only).
+Press `⌘K` / `Ctrl+K` anywhere to search or jump. Press `C` to create a task.
 
 ## Roles
 
-- **Member** sees all tasks and edits the status of tasks assigned to them. They can comment, log time, attach files, request purchases for their own subteam, and see their own reimbursements.
-- **Co-head / Head** (per subteam) can create, edit, assign and delete their subteam's tasks. They also approve purchase requests at the first step, record their subteam's expenses, see their subteam's budget, and manage inventory and events. Media leads can also manage sponsors.
-- **Finance access** (a per-person toggle) sees all money, gives final approval on purchases, records income, settles reimbursements, and sets budgets.
-- **Admin** can do everything, including the Admin page.
+- **Member** can see tasks, work on what's assigned to them, request purchases, and see their own sessions, earnings and reimbursements.
+- **Head / Subhead** (per unit; subheads can carry a title like "Control" or "Vision") manages their unit's tasks and inventory, gives first approval on purchases, and sees their division's money. TIS heads manage schools, curriculum and schedules. A school's **lead instructor** can schedule and deliver sessions at that school. Industry heads manage clients and projects, and a project's lead can move it through phases.
+- **Media head** assigns coverage for any event or TIS session.
+- **CEO, CFO, Operations** can manage everything, give the final approval on purchases, see all money, and pay instructors. They also manage accounts on the Admin page.
+- **Site admin** is the same as above, plus the ability to grant admin to others.
 
 ## Deploy (about 15 minutes)
 

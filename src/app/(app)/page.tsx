@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { format, startOfWeek, addDays } from "date-fns";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { getDb, schema as s } from "@/db";
 import { ArrowUpRight } from "lucide-react";
 import { requireMe } from "@/lib/auth";
 import { getDirectory, getTaskRows, minutesByUser } from "@/lib/data";
 import { getActivity, getEvents, getRequests, getTransactions } from "@/lib/queries";
 import { getSettings } from "@/lib/settings";
-import { isFinance, isLead, managedSubteams, manages } from "@/lib/perm";
+import { isExec, isFinance, isLead, managedSubteams, manages } from "@/lib/perm";
 import { isClosed, EVENT_TYPES } from "@/lib/meta";
 import { cn, daysUntil, hours, money, shortDate, todayISO } from "@/lib/utils";
 import { Card, PageHeader, Progress, Stat } from "@/components/ui";
@@ -26,17 +28,29 @@ export default async function Home() {
   const focus = [...mine].sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || (a.priority || 9) - (b.priority || 9)).slice(0, 8);
   const upcoming = events.filter((e) => daysUntil(e.startsAt.slice(0, 10)) <= 21).slice(0, 6);
   const deadlines = tasks
-    .filter((t) => !isClosed(t.status) && t.dueDate && daysUntil(t.dueDate) >= 0 && daysUntil(t.dueDate) <= 7 && (me.isAdmin || managedSubteams(me).includes(t.subteamId)))
+    .filter((t) => !isClosed(t.status) && t.dueDate && daysUntil(t.dueDate) >= 0 && daysUntil(t.dueDate) <= 7 && (isExec(me) || managedSubteams(me).includes(t.subteamId)))
     .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
 
   const lead = isLead(me);
-  const teams = me.isAdmin ? dir.teams : dir.teams.filter((t) => manages(me, t.id));
+  const teams = isExec(me) ? dir.teams : dir.teams.filter((t) => manages(me, t.id));
   const requests = lead ? await getRequests() : [];
   const needsMe = requests.filter((r) => (r.status === "pending" && manages(me, r.subteamId)) || (r.status === "head_approved" && isFinance(me)));
   const fin = isFinance(me) ? await getTransactions() : [];
   const balance = fin.reduce((a, t) => a + (t.type === "income" ? t.amount : -t.amount), 0);
   const monthStart = today.slice(0, 8) + "01";
   const spentMonth = fin.filter((t) => t.type === "expense" && t.date >= monthStart).reduce((a, t) => a + t.amount, 0);
+
+  const db = await getDb();
+  const mySessions = await db
+    .select({ id: s.tisSessions.id, date: s.tisSessions.date, startTime: s.tisSessions.startTime, status: s.tisSessions.status, role: s.sessionStaff.role, school: s.schools.name, color: s.schools.color, lesson: s.lessons.title, title: s.tisSessions.title })
+    .from(s.sessionStaff)
+    .innerJoin(s.tisSessions, eq(s.tisSessions.id, s.sessionStaff.sessionId))
+    .innerJoin(s.schools, eq(s.schools.id, s.tisSessions.schoolId))
+    .leftJoin(s.lessons, eq(s.lessons.id, s.tisSessions.lessonId))
+    .where(and(eq(s.sessionStaff.userId, me.id), gte(s.tisSessions.date, format(addDays(new Date(), -14), "yyyy-MM-dd")), lte(s.tisSessions.date, format(addDays(new Date(), 14), "yyyy-MM-dd"))))
+    .orderBy(asc(s.tisSessions.date));
+  const teachNext = mySessions.filter((x) => x.status === "scheduled" && x.date >= today);
+  const reportsDue = mySessions.filter((x) => x.status === "scheduled" && x.date < today && x.role === "lead");
 
   const hour = new Date().getHours();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -73,7 +87,7 @@ export default async function Home() {
             </Card>
 
             {lead && teams.length > 0 && (
-              <Card title={me.isAdmin ? "Team pulse" : "Your subteam"}>
+              <Card title={isExec(me) ? "Team pulse" : "Your subteam"}>
                 <div className="divide-y divide-line">
                   {teams.map((t) => {
                     const tt = tasks.filter((x) => x.subteamId === t.id && x.status !== "cancelled");
@@ -113,6 +127,46 @@ export default async function Home() {
           </div>
 
           <div className="min-w-0 space-y-6">
+            {(teachNext.length > 0 || reportsDue.length > 0) && (
+              <Card
+                title="Your TIS sessions"
+                action={
+                  <Link href="/tis/schedule?mine=1" className="text-xs text-muted hover:text-fg">
+                    Schedule
+                  </Link>
+                }
+              >
+                <ul className="divide-y divide-line">
+                  {reportsDue.map((x) => (
+                    <li key={x.id}>
+                      <Link href={`/tis/schedule?s=${x.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-surface-2/60">
+                        <span className="h-6 w-[3px] rounded-full" style={{ background: x.color }} />
+                        <span className="min-w-0 flex-1 truncate">{x.lesson ?? x.title ?? "Session"}</span>
+                        <span className="text-[11px] font-medium text-bad">Report due</span>
+                      </Link>
+                    </li>
+                  ))}
+                  {teachNext.slice(0, 5).map((x) => (
+                    <li key={x.id}>
+                      <Link href={`/tis/schedule?s=${x.id}`} className="flex items-center gap-2 px-4 py-2.5 text-[13px] hover:bg-surface-2/60">
+                        <span className="h-6 w-[3px] rounded-full" style={{ background: x.color }} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{x.lesson ?? x.title ?? "Session"}</span>
+                          <span className="block truncate text-xs text-muted">
+                            {x.school} · {x.role === "lead" ? "Lead" : x.role === "media" ? "Media" : "Assistant"}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-xs text-muted">
+                          {shortDate(x.date)}
+                          {x.startTime ? ` ${x.startTime}` : ""}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+
             {needsMe.length > 0 && (
               <Card
                 title="Needs your approval"

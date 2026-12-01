@@ -6,15 +6,18 @@ import { format } from "date-fns";
 import { Download, Plus, Search, Paperclip, Wallet } from "lucide-react";
 import { useApp, type Settings } from "@/components/app-context";
 import { Button, Dot, Empty, Select } from "@/components/ui";
-import { TxDialog, type Tx } from "@/components/finance-forms";
+import { TxDialog, type Tx, type TxRefs } from "@/components/finance-forms";
+import { DIVISIONS, divisionColor } from "@/lib/meta";
 import { isFinance, managedSubteams } from "@/lib/perm";
 import { cn, csv, money, shortDate } from "@/lib/utils";
 
-export function TransactionsClient({ rows, settings, sponsors, tasks }: { rows: Tx[]; settings: Settings; sponsors: { id: string; name: string }[]; tasks: { id: string; number: number; title: string; subteamId: string }[] }) {
+export function TransactionsClient({ rows, settings, refs }: { rows: Tx[]; settings: Settings; refs: TxRefs }) {
+  const { sponsors, tasks, schools } = refs;
   const { me, dir, team, person, project, taskKey } = useApp();
   const sp = useSearchParams();
   const [type, setType] = React.useState<"all" | "income" | "expense">("all");
   const [teamF, setTeamF] = React.useState(sp.get("team") ?? "all");
+  const [div, setDiv] = React.useState(sp.get("division") ?? "all");
   const [cat, setCat] = React.useState("all");
   const [month, setMonth] = React.useState("all");
   const [q, setQ] = React.useState("");
@@ -25,6 +28,7 @@ export function TransactionsClient({ rows, settings, sponsors, tasks }: { rows: 
   const list = rows.filter(
     (r) =>
       (type === "all" || r.type === type) &&
+      (div === "all" || r.division === div) &&
       (teamF === "all" || (teamF === "none" ? !r.subteamId : r.subteamId === teamF)) &&
       (cat === "all" || r.category === cat) &&
       (month === "all" || r.date.startsWith(month)) &&
@@ -34,8 +38,8 @@ export function TransactionsClient({ rows, settings, sponsors, tasks }: { rows: 
   const exp = list.filter((r) => r.type === "expense").reduce((a, r) => a + r.amount, 0);
   const exportCsv = () => {
     const data = [
-      ["Date", "Type", "Description", "Category", "Amount", "Subteam", "Project", "Vendor", "Method", "Paid by", "Reimbursement", "Notes"],
-      ...list.map((r) => [r.date, r.type, r.description, r.category, r.type === "expense" ? -r.amount : r.amount, team(r.subteamId)?.name, project(r.projectId)?.name, r.vendor, r.method, person(r.paidBy)?.name, r.reimbursement, r.notes]),
+      ["Date", "Type", "Division", "Description", "Category", "Amount", "Unit", "Project", "School", "Vendor", "Account", "Method", "Paid by", "Reimbursement", "Notes"],
+      ...list.map((r) => [r.date, r.type, DIVISIONS.find((d) => d.id === r.division)?.label, r.description, r.category, r.type === "expense" ? -r.amount : r.amount, team(r.subteamId)?.name, project(r.projectId)?.name, schools.find((x) => x.id === r.schoolId)?.name, r.vendor, refs.accounts.find((a) => a.id === r.accountId)?.name, r.method, person(r.paidBy)?.name, r.reimbursement, r.notes]),
     ];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv(data)], { type: "text/csv" }));
@@ -44,6 +48,18 @@ export function TransactionsClient({ rows, settings, sponsors, tasks }: { rows: 
   };
   return (
     <div className="px-4 py-4 md:px-6">
+      <div className="mb-2 flex flex-wrap gap-1.5">
+        {[{ id: "all", label: "Everything" }, ...DIVISIONS.filter((d) => rows.some((r) => r.division === d.id))].map((d) => (
+          <button
+            key={d.id}
+            onClick={() => setDiv(d.id)}
+            className={cn("flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px]", div === d.id ? "border-line-strong bg-surface-2 font-medium" : "border-line bg-surface text-muted hover:text-fg")}
+          >
+            {d.id !== "all" && <Dot color={divisionColor(d.id)} />}
+            {d.label}
+          </button>
+        ))}
+      </div>
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         <div className="flex rounded-md border border-line bg-surface p-0.5">
           {(["all", "income", "expense"] as const).map((t) => (
@@ -124,7 +140,7 @@ export function TransactionsClient({ rows, settings, sponsors, tasks }: { rows: 
                 <th className="px-4 py-2 font-normal">Date</th>
                 <th className="px-2 py-2 font-normal">Description</th>
                 <th className="px-2 py-2 font-normal">Category</th>
-                <th className="px-2 py-2 font-normal">Subteam</th>
+                <th className="px-2 py-2 font-normal">Division / unit</th>
                 <th className="px-2 py-2 font-normal">Linked to</th>
                 <th className="px-2 py-2 font-normal">Paid by</th>
                 <th className="px-4 py-2 text-right font-normal">Amount</th>
@@ -145,9 +161,14 @@ export function TransactionsClient({ rows, settings, sponsors, tasks }: { rows: 
                       {r.vendor && <div className="truncate text-xs text-subtle">{r.vendor}</div>}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2.5 text-muted">{r.category}</td>
-                    <td className="whitespace-nowrap px-2 py-2.5">{t ? <span className="flex items-center gap-1.5 text-muted"><Dot color={t.color} />{t.name}</span> : <span className="text-subtle">General</span>}</td>
+                    <td className="whitespace-nowrap px-2 py-2.5">
+                      <span className="flex items-center gap-1.5 text-muted">
+                        <Dot color={t?.color ?? divisionColor(r.division)} />
+                        {t?.name ?? DIVISIONS.find((d) => d.id === r.division)?.label}
+                      </span>
+                    </td>
                     <td className="max-w-[200px] truncate px-2 py-2.5 text-xs text-muted">
-                      {[project(r.projectId)?.name, task && taskKey(task), sponsors.find((s) => s.id === r.sponsorId)?.name].filter(Boolean).join(" · ") || "—"}
+                      {[project(r.projectId)?.name, schools.find((x) => x.id === r.schoolId)?.name, task && taskKey(task), sponsors.find((s) => s.id === r.sponsorId)?.name].filter(Boolean).join(" · ") || "—"}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2.5 text-xs">
                       {r.paidBy ? (
@@ -168,7 +189,7 @@ export function TransactionsClient({ rows, settings, sponsors, tasks }: { rows: 
           </table>
         </div>
       )}
-      {edit && <TxDialog tx={edit === "new" ? undefined : edit} settings={settings} sponsors={sponsors} tasks={tasks} onClose={() => setEdit(null)} />}
+      {edit && <TxDialog tx={edit === "new" ? undefined : edit} settings={settings} refs={refs} onClose={() => setEdit(null)} />}
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
   Download,
   Ban,
   Clock,
+  MessagesSquare,
 } from "lucide-react";
 import { useApp } from "./app-context";
 import {
@@ -39,9 +40,7 @@ import {
 import { AssigneePicker, DateChip, DueLabel, LabelPicker, PriorityPicker, ProjectPicker, StatusPicker, TeamPicker } from "./task-bits";
 import { useCreateTask } from "./task-create";
 import {
-  addComment,
   addDependency,
-  deleteComment,
   deleteFile,
   deleteTask,
   deleteTimeEntry,
@@ -56,9 +55,10 @@ import {
   type TaskDetail,
 } from "@/lib/actions/tasks";
 import { paletteData } from "@/lib/actions/misc";
+import { TaskChat } from "./task-chat";
 import { REQUEST_STATUSES, priorityLabel, statusLabel } from "@/lib/meta";
 import { ago, cn, dateTime, hours, longDate, money, todayISO } from "@/lib/utils";
-import { managedSubteams } from "@/lib/perm";
+import { isExec, managedSubteams } from "@/lib/perm";
 import type { TaskStatus } from "@/db/schema";
 
 /** Mounted once in the shell: opens a task in a side sheet whenever ?task=N is in the URL. */
@@ -70,18 +70,32 @@ export function TaskSheetHost() {
   const close = () => {
     const q = new URLSearchParams(sp.toString());
     q.delete("task");
+    q.delete("chat");
+    q.delete("thread");
     const qs = q.toString();
     router.push(qs ? `${path}?${qs}` : path, { scroll: false });
   };
   if (!n || path.startsWith("/tasks/")) return null;
   return (
     <Sheet open onOpenChange={(v) => !v && close()} title="Task">
-      <TaskDetailView number={n} onClose={close} inSheet />
+      <TaskDetailView key={n} number={n} onClose={close} inSheet initialChat={sp.get("chat") === "1"} initialThread={sp.get("thread")} />
     </Sheet>
   );
 }
 
-export function TaskDetailView({ number, onClose, inSheet }: { number: number; onClose?: () => void; inSheet?: boolean }) {
+export function TaskDetailView({
+  number,
+  onClose,
+  inSheet,
+  initialChat,
+  initialThread,
+}: {
+  number: number;
+  onClose?: () => void;
+  inSheet?: boolean;
+  initialChat?: boolean;
+  initialThread?: string | null;
+}) {
   const [data, setData] = React.useState<TaskDetail | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const reload = React.useCallback(async () => {
@@ -111,10 +125,27 @@ export function TaskDetailView({ number, onClose, inSheet }: { number: number; o
         ))}
       </div>
     );
-  return <Detail data={data} reload={reload} onClose={onClose} inSheet={inSheet} />;
+  return <Detail data={data} reload={reload} onClose={onClose} inSheet={inSheet} initialChat={initialChat || !!initialThread} initialThread={initialThread} />;
 }
 
-function Detail({ data, reload, onClose, inSheet }: { data: TaskDetail; reload: () => Promise<void>; onClose?: () => void; inSheet?: boolean }) {
+function Detail({
+  data,
+  reload,
+  onClose,
+  inSheet,
+  initialChat,
+  initialThread,
+}: {
+  data: TaskDetail;
+  reload: () => Promise<void>;
+  onClose?: () => void;
+  inSheet?: boolean;
+  initialChat?: boolean;
+  initialThread?: string | null;
+}) {
+  const [tab, setTab] = React.useState<"overview" | "chat">(initialChat ? "chat" : "overview");
+  const [msgCount, setMsgCount] = React.useState(data.comments.length);
+  const [unread, setUnread] = React.useState(data.chatUnread);
   const { taskKey, team, person, me } = useApp();
   const { run } = useAction();
   const toast = useToast();
@@ -140,6 +171,18 @@ function Detail({ data, reload, onClose, inSheet }: { data: TaskDetail; reload: 
           <span className="text-subtle">/</span>
           <span className="font-mono text-xs font-medium text-muted">{key}</span>
         </div>
+        <button
+          onClick={() => {
+            setTab(tab === "chat" ? "overview" : "chat");
+            setUnread(0);
+          }}
+          className={cn("flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] transition-colors [&_svg]:size-4", tab === "chat" ? "bg-surface-3 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg")}
+        >
+          <MessagesSquare />
+          Chat
+          {msgCount > 0 && <span className="tabular text-xs text-subtle">{msgCount}</span>}
+          {unread > 0 && tab !== "chat" && <span className="tabular rounded-full bg-accent px-1.5 text-[10.5px] font-semibold leading-4 text-white">{unread}</span>}
+        </button>
         <IconButton
           label="Copy link"
           onClick={() => {
@@ -187,6 +230,18 @@ function Detail({ data, reload, onClose, inSheet }: { data: TaskDetail; reload: 
 
       <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[1fr_260px] lg:overflow-hidden">
         {/* Main column */}
+        {tab === "chat" ? (
+          <div className="flex min-h-[70vh] min-w-0 flex-col lg:min-h-0">
+            <div className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3 lg:px-7">
+              <StatusIcon status={t.status} />
+              <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{t.title}</span>
+              <Button size="sm" variant="ghost" onClick={() => setTab("overview")}>
+                Details
+              </Button>
+            </div>
+            <TaskChat taskId={t.id} canPin={data.canWork} initialThread={initialThread} onCount={setMsgCount} />
+          </div>
+        ) : (
         <div className="min-w-0 px-5 py-5 lg:overflow-y-auto lg:px-7">
           {data.parent && (
             <Link href={`?task=${data.parent.number}`} scroll={false} className="mb-2 inline-flex items-center gap-1.5 text-xs text-muted hover:text-fg">
@@ -201,8 +256,10 @@ function Detail({ data, reload, onClose, inSheet }: { data: TaskDetail; reload: 
           <Dependencies data={data} reload={reload} />
           <Files data={data} reload={reload} />
           <Finance data={data} />
-          <Timeline data={data} reload={reload} />
+          <ChatPreview data={data} count={msgCount} unread={unread} onOpen={() => (setTab("chat"), setUnread(0))} />
+          <Timeline data={data} />
         </div>
+        )}
 
         {/* Properties */}
         <aside className="border-t border-line bg-bg/50 px-5 py-5 lg:overflow-y-auto lg:border-l lg:border-t-0">
@@ -217,7 +274,7 @@ function Detail({ data, reload, onClose, inSheet }: { data: TaskDetail; reload: 
               <AssigneePicker value={data.assigneeIds} subteamId={t.subteamId} disabled={!data.canEdit} onChange={(ids) => act(() => setAssignees(t.id, ids))} />
             </Prop>
             <Prop label="Subteam">
-              <TeamPicker value={t.subteamId} disabled={!data.canEdit} only={me.isAdmin ? undefined : managedSubteams(me)} onChange={(subteamId) => patch({ subteamId })} />
+              <TeamPicker value={t.subteamId} disabled={!data.canEdit} only={isExec(me) ? undefined : managedSubteams(me)} onChange={(subteamId) => patch({ subteamId })} />
             </Prop>
             <Prop label="Project">
               <ProjectPicker value={t.projectId} disabled={!data.canEdit} onChange={(projectId) => patch({ projectId })} />
@@ -754,76 +811,59 @@ function describe(a: TaskDetail["activity"][number], ctx: ReturnType<typeof useA
   }
 }
 
-function Timeline({ data, reload }: { data: TaskDetail; reload: () => Promise<void> }) {
-  const ctx = useApp();
-  const { run, pending } = useAction();
-  const [body, setBody] = React.useState("");
-  const items = [
-    ...data.comments.map((c) => ({ kind: "comment" as const, at: c.createdAt, c })),
-    ...data.activity.map((a) => ({ kind: "activity" as const, at: a.createdAt, a })),
-  ].sort((x, y) => x.at.localeCompare(y.at));
-  const submit = () => {
-    if (!body.trim()) return;
-    run(() => addComment(data.task.id, body), {
-      then: () => {
-        setBody("");
-        reload();
-      },
-    });
-  };
+function ChatPreview({ data, count, unread, onOpen }: { data: TaskDetail; count: number; unread: number; onOpen: () => void }) {
+  const { person } = useApp();
+  const last = data.comments.filter((c) => !c.parentId).slice(-3);
   return (
     <>
-      <SectionTitle>Activity</SectionTitle>
-      <ol className="relative space-y-3 before:absolute before:bottom-2 before:left-[9px] before:top-2 before:w-px before:bg-line">
-        {items.map((it) =>
-          it.kind === "comment" ? (
-            <li key={it.c.id} className="relative flex gap-3">
-              <Avatar id={it.c.userId ?? "x"} name={ctx.person(it.c.userId)?.name ?? "?"} size={20} />
-              <div className="group min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2">
-                <div className="mb-1 flex items-center gap-2 text-xs">
-                  <span className="font-medium">{ctx.person(it.c.userId)?.name ?? "Former member"}</span>
-                  <span className="text-subtle" title={dateTime(it.c.createdAt)}>
-                    {ago(it.c.createdAt)}
-                  </span>
-                  {(it.c.userId === ctx.me.id || ctx.me.isAdmin) && (
-                    <button className="ml-auto text-subtle opacity-0 hover:text-bad group-hover:opacity-100" onClick={() => run(() => deleteComment(it.c.id), { then: () => void reload() })}>
-                      Delete
-                    </button>
-                  )}
-                </div>
-                <RichText text={it.c.body} />
-              </div>
-            </li>
-          ) : (
-            <li key={it.a.id} className="relative flex items-center gap-3 text-xs text-muted">
-              <span className="flex size-5 items-center justify-center">
-                <span className="size-1.5 rounded-full bg-line-strong ring-4 ring-surface" />
-              </span>
-              <span>
-                <span className="font-medium text-fg">{ctx.person(it.a.actorId)?.name ?? "Someone"}</span> {describe(it.a, ctx)}
-                <span className="text-subtle"> · {ago(it.a.createdAt)}</span>
-              </span>
-            </li>
-          ),
-        )}
-      </ol>
-      <div className="mt-4 rounded-lg border border-line bg-surface focus-within:border-line-strong">
-        <textarea
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") submit();
-          }}
-          rows={2}
-          placeholder="Leave a comment. Use @Name to notify someone."
-          className="block w-full resize-none bg-transparent px-3 py-2 text-[13.5px] outline-none placeholder:text-subtle"
-        />
-        <div className="flex justify-end px-2 pb-2">
-          <Button size="sm" variant="primary" disabled={pending || !body.trim()} onClick={submit}>
-            Comment
+      <SectionTitle
+        action={
+          <Button size="sm" variant="ghost" onClick={onOpen}>
+            <MessagesSquare />
+            Open chat
           </Button>
-        </div>
-      </div>
+        }
+      >
+        Chat {count > 0 && <span className="ml-1 text-subtle">{count}</span>}
+        {unread > 0 && <span className="ml-2 rounded-full bg-accent px-1.5 text-[10.5px] font-semibold text-white">{unread} new</span>}
+      </SectionTitle>
+      <button onClick={onOpen} className="-mx-2 block w-[calc(100%+16px)] rounded-md px-2 py-1 text-left hover:bg-surface-2/60">
+        {last.length ? (
+          last.map((c) => (
+            <div key={c.id} className="flex items-start gap-2 py-1 text-[13px]">
+              <Avatar id={c.userId ?? "x"} name={person(c.userId)?.name ?? "?"} size={18} />
+              <span className="font-medium">{person(c.userId)?.name.split(" ")[0]}</span>
+              <span className="min-w-0 flex-1 truncate text-muted">{c.body || "Sent an attachment"}</span>
+              <span className="shrink-0 text-[11px] text-subtle">{ago(c.createdAt)}</span>
+            </div>
+          ))
+        ) : (
+          <span className="text-[13px] text-subtle">No messages yet. Discuss this task, share files and @mention people.</span>
+        )}
+      </button>
+    </>
+  );
+}
+
+function Timeline({ data }: { data: TaskDetail }) {
+  const ctx = useApp();
+  if (!data.activity.length) return null;
+  return (
+    <>
+      <SectionTitle>History</SectionTitle>
+      <ol className="relative space-y-3 before:absolute before:bottom-2 before:left-[9px] before:top-2 before:w-px before:bg-line">
+        {data.activity.map((a) => (
+          <li key={a.id} className="relative flex items-center gap-3 text-xs text-muted">
+            <span className="flex size-5 items-center justify-center">
+              <span className="size-1.5 rounded-full bg-line-strong ring-4 ring-surface" />
+            </span>
+            <span>
+              <span className="font-medium text-fg">{ctx.person(a.actorId)?.name ?? "Someone"}</span> {describe(a, ctx)}
+              <span className="text-subtle" title={dateTime(a.createdAt)}> · {ago(a.createdAt)}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
     </>
   );
 }

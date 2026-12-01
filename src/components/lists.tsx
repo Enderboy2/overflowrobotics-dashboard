@@ -4,8 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 import { useApp } from "./app-context";
 import { useOpenTask } from "./shell";
-import { AvatarStack, Badge, Dot, PriorityIcon, StatusIcon, useAction } from "./ui";
+import { AvatarStack, Badge, Dot, PriorityIcon, useAction } from "./ui";
 import { DueLabel, StatusPicker } from "./task-bits";
+import { ChatBadge } from "./workspace";
 import { updateTask } from "@/lib/actions/tasks";
 import type { TaskRow } from "@/lib/data";
 import { canWorkOnTask } from "@/lib/perm";
@@ -40,6 +41,7 @@ export function TaskMiniList({ rows, empty, showTeam }: { rows: TaskRow[]; empty
           <span className="hidden w-12 shrink-0 font-mono text-[11px] text-subtle sm:inline">{taskKey(t)}</span>
           <span className={cn("min-w-0 flex-1 truncate", isClosed(t.status) && "text-muted line-through")}>{t.title}</span>
           {t.openBlockers > 0 && <Badge tone="red">Blocked</Badge>}
+          <ChatBadge t={t} />
           {showTeam && <Dot color={team(t.subteamId)?.color ?? "#999"} />}
           <DueLabel date={t.dueDate} status={t.status} />
           <AvatarStack people={t.assigneeIds.map((id) => person(id)).filter(Boolean) as { id: string; name: string }[]} max={2} size={18} />

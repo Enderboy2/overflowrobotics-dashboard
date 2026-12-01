@@ -7,7 +7,7 @@ import { useApp } from "./app-context";
 import { Button, Chip, IconButton, Toggle, useAction } from "./ui";
 import { AssigneePicker, DateChip, LabelPicker, PriorityPicker, ProjectPicker, StatusPicker, TeamPicker } from "./task-bits";
 import { createTask } from "@/lib/actions/tasks";
-import { managedSubteams } from "@/lib/perm";
+import { isExec, managedSubteams } from "@/lib/perm";
 import type { TaskPriority, TaskStatus } from "@/db/schema";
 
 type Defaults = {
@@ -39,7 +39,7 @@ export function CreateTaskProvider({ children }: { children: React.ReactNode }) 
 function CreateTaskDialog({ defaults, onClose }: { defaults: Defaults; onClose: () => void }) {
   const { me, dir } = useApp();
   const { run, pending } = useAction();
-  const allowed = me.isAdmin ? dir.teams.map((t) => t.id) : managedSubteams(me);
+  const allowed = isExec(me) ? dir.teams.map((t) => t.id) : managedSubteams(me);
   const initialTeam = defaults.subteamId ?? allowed[0] ?? me.memberships[0]?.subteamId ?? dir.teams[0]?.id;
   const blank = () => ({
     title: "",

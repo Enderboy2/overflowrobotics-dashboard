@@ -12,6 +12,7 @@ import {
   primaryKey,
   index,
   customType,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
@@ -28,6 +29,11 @@ const money = (name: string) => numeric(name, { precision: 12, scale: 2, mode: "
 
 /* ───────────────────────── People ───────────────────────── */
 
+export type ExecRole = "ceo" | "cfo" | "operations";
+/** rov: competition team units · tis: Tech in Schools · industry: client IoT work · shared: serves everyone (Media) · general: team-wide money */
+export type Division = "rov" | "tis" | "industry" | "shared";
+export type MoneyDivision = Division | "general";
+
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
@@ -39,6 +45,8 @@ export const users = pgTable("users", {
   phone: text("phone"),
   active: boolean("active").notNull().default(true),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
+  exec: text("exec").$type<ExecRole>(), // ceo | cfo | operations — full management access
+  hourlyRate: money("hourly_rate"), // default TIS instructor rate
   createdAt: ts("created_at").notNull().defaultNow(),
   lastSeenAt: ts("last_seen_at"),
 });
@@ -60,6 +68,7 @@ export const subteams = pgTable("subteams", {
   color: text("color").notNull(),
   description: text("description"),
   sort: integer("sort").notNull().default(0),
+  division: text("division").$type<Division>().notNull().default("rov"),
 });
 
 export type SubteamRole = "head" | "cohead" | "member";
@@ -74,6 +83,7 @@ export const memberships = pgTable(
       .notNull()
       .references(() => subteams.id, { onDelete: "cascade" }),
     role: text("role").$type<SubteamRole>().notNull().default("member"),
+    title: text("title"), // e.g. "Control", "Vision" for subheads
   },
   (t) => [primaryKey({ columns: [t.userId, t.subteamId] })],
 );
@@ -92,6 +102,12 @@ export const projects = pgTable("projects", {
   startDate: date("start_date"),
   targetDate: date("target_date"),
   budget: money("budget"),
+  division: text("division").$type<Division>().notNull().default("rov"),
+  // Industry projects
+  clientId: uuid("client_id").references((): AnyPgColumn => clients.id, { onDelete: "set null" }),
+  phaseId: uuid("phase_id").references((): AnyPgColumn => industryPhases.id, { onDelete: "set null" }),
+  contractValue: money("contract_value"),
+  problem: text("problem"), // the client's problem statement
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
@@ -151,15 +167,55 @@ export const taskDependencies = pgTable(
   (t) => [primaryKey({ columns: [t.taskId, t.blockedById] })],
 );
 
-export const comments = pgTable("comments", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  taskId: uuid("task_id")
-    .notNull()
-    .references(() => tasks.id, { onDelete: "cascade" }),
-  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-  body: text("body").notNull(),
-  createdAt: ts("created_at").notNull().defaultNow(),
-});
+/** Task chat messages. A message with parentId is a reply in that message's thread. */
+export const comments = pgTable(
+  "comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    parentId: uuid("parent_id").references((): AnyPgColumn => comments.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    pinned: boolean("pinned").notNull().default(false),
+    editedAt: ts("edited_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("comments_task_idx").on(t.taskId)],
+);
+
+export type ReactionKind = "like" | "done" | "seen" | "question";
+
+export const commentReactions = pgTable(
+  "comment_reactions",
+  {
+    commentId: uuid("comment_id")
+      .notNull()
+      .references(() => comments.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<ReactionKind>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.commentId, t.userId, t.kind] })],
+);
+
+/** When each person last read a task's chat — drives unread badges. */
+export const taskReads = pgTable(
+  "task_reads",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    lastReadAt: ts("last_read_at").notNull().defaultNow(),
+    muted: boolean("muted").notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] })],
+);
 
 export const timeEntries = pgTable("time_entries", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -198,9 +254,27 @@ export const events = pgTable("events", {
   location: text("location"),
   subteamId: uuid("subteam_id").references(() => subteams.id, { onDelete: "set null" }),
   projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  division: text("division").$type<Division>(),
+  schoolId: uuid("school_id").references((): AnyPgColumn => schools.id, { onDelete: "set null" }),
+  needsCoverage: boolean("needs_coverage").notNull().default(false),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
+
+/** Media (or anyone) assigned to cover an event. */
+export const eventStaff = pgTable(
+  "event_staff",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role"),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.userId] })],
+);
 
 /* ───────────────────────── Files ───────────────────────── */
 
@@ -211,6 +285,7 @@ export const files = pgTable("files", {
   size: integer("size").notNull(),
   data: bytea("data").notNull(),
   taskId: uuid("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+  commentId: uuid("comment_id").references(() => comments.id, { onDelete: "cascade" }),
   uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
@@ -220,7 +295,9 @@ export const files = pgTable("files", {
 export const budgets = pgTable("budgets", {
   id: uuid("id").primaryKey().defaultRandom(),
   season: text("season").notNull(),
-  subteamId: uuid("subteam_id").references(() => subteams.id, { onDelete: "cascade" }), // null = team-wide / general
+  subteamId: uuid("subteam_id").references(() => subteams.id, { onDelete: "cascade" }), // null = whole division
+  division: text("division").$type<MoneyDivision>().notNull().default("general"),
+  kind: text("kind").$type<"expense" | "income">().notNull().default("expense"),
   amount: money("amount").notNull(),
   notes: text("notes"),
 });
@@ -295,6 +372,10 @@ export const transactions = pgTable(
     reimbursement: text("reimbursement").$type<ReimburseStatus>().notNull().default("none"),
     receiptId: uuid("receipt_id").references(() => files.id, { onDelete: "set null" }),
     notes: text("notes"),
+    division: text("division").$type<MoneyDivision>().notNull().default("general"),
+    accountId: uuid("account_id").references((): AnyPgColumn => accounts.id, { onDelete: "set null" }),
+    schoolId: uuid("school_id").references((): AnyPgColumn => schools.id, { onDelete: "set null" }),
+    receivableId: uuid("receivable_id"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
@@ -373,4 +454,286 @@ export const savedViews = pgTable("saved_views", {
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").$type<unknown>().notNull(),
+});
+
+/* ───────────────────────── Money: accounts, transfers, expected income ───────────────────────── */
+
+export type AccountKind = "bank" | "cash" | "wallet" | "other";
+
+export const accounts = pgTable("accounts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  kind: text("kind").$type<AccountKind>().notNull().default("bank"),
+  openingBalance: money("opening_balance").notNull().default(0),
+  archived: boolean("archived").notNull().default(false),
+  sort: integer("sort").notNull().default(0),
+});
+
+/** Moving money between accounts and/or between divisions (e.g. TIS profit funding ROV). */
+export const transfers = pgTable("transfers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  date: date("date").notNull(),
+  amount: money("amount").notNull(),
+  fromAccountId: uuid("from_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  toAccountId: uuid("to_account_id").references(() => accounts.id, { onDelete: "set null" }),
+  fromDivision: text("from_division").$type<MoneyDivision>().notNull().default("general"),
+  toDivision: text("to_division").$type<MoneyDivision>().notNull().default("general"),
+  note: text("note"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export type ReceivableStatus = "expected" | "invoiced" | "received" | "cancelled";
+
+/** Money we expect to receive: TIS school charges, industry payment milestones, sponsor pledges. */
+export const receivables = pgTable(
+  "receivables",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    division: text("division").$type<MoneyDivision>().notNull(),
+    title: text("title").notNull(),
+    amount: money("amount").notNull(),
+    dueDate: date("due_date"),
+    status: text("status").$type<ReceivableStatus>().notNull().default("expected"),
+    schoolId: uuid("school_id").references((): AnyPgColumn => schools.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id").references((): AnyPgColumn => tisSessions.id, { onDelete: "set null" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    phaseId: uuid("phase_id").references((): AnyPgColumn => industryPhases.id, { onDelete: "set null" }),
+    sponsorId: uuid("sponsor_id").references(() => sponsors.id, { onDelete: "cascade" }),
+    transactionId: uuid("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
+    notes: text("notes"),
+    receivedAt: date("received_at"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("recv_due_idx").on(t.dueDate)],
+);
+
+/* ───────────────────────── TIS: Tech in Schools ───────────────────────── */
+
+export type SchoolStatus = "prospect" | "active" | "paused" | "ended";
+export type BillingType = "per_session" | "per_student_session" | "per_term" | "fixed" | "custom";
+
+export const schools = pgTable("schools", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  area: text("area"),
+  address: text("address"),
+  contactName: text("contact_name"),
+  contactRole: text("contact_role"),
+  contactPhone: text("contact_phone"),
+  contactEmail: text("contact_email"),
+  status: text("status").$type<SchoolStatus>().notNull().default("active"),
+  billingType: text("billing_type").$type<BillingType>().notNull().default("per_session"),
+  billingRate: money("billing_rate"), // meaning depends on billingType
+  billingNotes: text("billing_notes"),
+  color: text("color").notNull().default("#12A594"),
+  notes: text("notes"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export type SchoolRole = "lead" | "assistant";
+
+export const schoolStaff = pgTable(
+  "school_staff",
+  {
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").$type<SchoolRole>().notNull().default("assistant"),
+    rate: money("rate"), // overrides the person's default hourly rate at this school
+  },
+  (t) => [primaryKey({ columns: [t.schoolId, t.userId] })],
+);
+
+export const tracks = pgTable("tracks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  level: text("level"),
+  ageRange: text("age_range"),
+  description: text("description"),
+  active: boolean("active").notNull().default(true),
+  sort: integer("sort").notNull().default(0),
+});
+
+export const lessons = pgTable("lessons", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  trackId: uuid("track_id")
+    .notNull()
+    .references(() => tracks.id, { onDelete: "cascade" }),
+  sort: integer("sort").notNull().default(0),
+  title: text("title").notNull(),
+  objectives: text("objectives"),
+  durationMin: integer("duration_min").notNull().default(90),
+  contentUrl: text("content_url"),
+  materials: text("materials"),
+});
+
+export const classes = pgTable("classes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  schoolId: uuid("school_id")
+    .notNull()
+    .references(() => schools.id, { onDelete: "cascade" }),
+  trackId: uuid("track_id").references(() => tracks.id, { onDelete: "set null" }),
+  name: text("name").notNull(),
+  studentCount: integer("student_count").notNull().default(0),
+  term: text("term"),
+  active: boolean("active").notNull().default(true),
+  notes: text("notes"),
+});
+
+export type SessionStatus = "scheduled" | "delivered" | "cancelled" | "postponed";
+
+export const tisSessions = pgTable(
+  "tis_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "cascade" }),
+    classId: uuid("class_id").references(() => classes.id, { onDelete: "set null" }),
+    lessonId: uuid("lesson_id").references(() => lessons.id, { onDelete: "set null" }),
+    title: text("title"),
+    date: date("date").notNull(),
+    startTime: text("start_time"), // HH:MM
+    durationMin: integer("duration_min").notNull().default(90),
+    status: text("status").$type<SessionStatus>().notNull().default("scheduled"),
+    attendance: integer("attendance"),
+    report: text("report"),
+    needsCoverage: boolean("needs_coverage").notNull().default(false),
+    deliveredAt: ts("delivered_at"),
+    deliveredBy: uuid("delivered_by").references(() => users.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("tis_sessions_date_idx").on(t.date)],
+);
+
+export type StaffRole = "lead" | "assistant" | "media";
+export type PayStatus = "none" | "unpaid" | "paid";
+
+export const sessionStaff = pgTable(
+  "session_staff",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => tisSessions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").$type<StaffRole>().notNull().default("assistant"),
+    minutes: integer("minutes"), // actual time worked; defaults to the session length
+    rate: money("rate"), // hourly rate snapshot taken when the session is delivered
+    amount: money("amount"), // what we owe this person for the session
+    payStatus: text("pay_status").$type<PayStatus>().notNull().default("none"),
+    paidAt: date("paid_at"),
+    transactionId: uuid("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.userId] })],
+);
+
+/** Certificates store no student data: only a salted hash of the holder's name. */
+export const certificates = pgTable("certificates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  code: text("code").notNull().unique(),
+  nameHash: text("name_hash").notNull(),
+  title: text("title").notNull(), // course name as printed
+  trackId: uuid("track_id").references(() => tracks.id, { onDelete: "set null" }),
+  schoolId: uuid("school_id").references(() => schools.id, { onDelete: "set null" }),
+  classId: uuid("class_id").references(() => classes.id, { onDelete: "set null" }),
+  issuedOn: date("issued_on").notNull(),
+  issuedBy: uuid("issued_by").references(() => users.id, { onDelete: "set null" }),
+  revoked: boolean("revoked").notNull().default(false),
+  revokedReason: text("revoked_reason"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/* ───────────────────────── Industry ───────────────────────── */
+
+export const clients = pgTable("clients", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  sector: text("sector"),
+  address: text("address"),
+  contactName: text("contact_name"),
+  contactRole: text("contact_role"),
+  contactPhone: text("contact_phone"),
+  contactEmail: text("contact_email"),
+  notes: text("notes"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+/** Editable pipeline stages for industry projects. */
+export const industryPhases = pgTable("industry_phases", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  color: text("color").notNull().default("#8D8A86"),
+  sort: integer("sort").notNull().default(0),
+  closed: boolean("closed").notNull().default(false), // e.g. "Lost" / "Completed"
+});
+
+export type IdeaStatus = "open" | "shortlisted" | "selected" | "rejected";
+
+export const ideas = pgTable("ideas", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  feasibility: integer("feasibility"), // 1–5
+  impact: integer("impact"), // 1–5
+  costEstimate: money("cost_estimate"),
+  effortDays: numeric("effort_days", { precision: 6, scale: 1, mode: "number" }),
+  status: text("status").$type<IdeaStatus>().notNull().default("open"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const ideaVotes = pgTable(
+  "idea_votes",
+  {
+    ideaId: uuid("idea_id")
+      .notNull()
+      .references(() => ideas.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.ideaId, t.userId] })],
+);
+
+export type NoteKind = "note" | "site_visit" | "meeting" | "requirement" | "decision";
+
+export const projectNotes = pgTable("project_notes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<NoteKind>().notNull().default("note"),
+  title: text("title").notNull(),
+  body: text("body"),
+  date: date("date").notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export type DeviceStatus = "planned" | "installed" | "needs_service" | "retired";
+
+export const devices = pgTable("devices", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  kind: text("kind"),
+  serial: text("serial"),
+  location: text("location"),
+  status: text("status").$type<DeviceStatus>().notNull().default("planned"),
+  installedOn: date("installed_on"),
+  nextService: date("next_service"),
+  notes: text("notes"),
 });

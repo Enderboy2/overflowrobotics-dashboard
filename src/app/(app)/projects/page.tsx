@@ -1,3 +1,4 @@
+import { ne } from "drizzle-orm";
 import { getDb, schema as s } from "@/db";
 import { requireMe } from "@/lib/auth";
 import { getTaskRows } from "@/lib/data";
@@ -10,7 +11,7 @@ export const metadata = { title: "Projects" };
 export default async function Projects() {
   await requireMe();
   const db = await getDb();
-  const [projects, tasks, txs, settings] = await Promise.all([db.select().from(s.projects), getTaskRows(), db.select({ projectId: s.transactions.projectId, amount: s.transactions.amount, type: s.transactions.type }).from(s.transactions), getSettings()]);
+  const [projects, tasks, txs, settings] = await Promise.all([db.select().from(s.projects).where(ne(s.projects.division, "industry")), getTaskRows(), db.select({ projectId: s.transactions.projectId, amount: s.transactions.amount, type: s.transactions.type }).from(s.transactions), getSettings()]);
   const rows = projects.map((p) => {
     const t = tasks.filter((x) => x.projectId === p.id && x.status !== "cancelled");
     return {

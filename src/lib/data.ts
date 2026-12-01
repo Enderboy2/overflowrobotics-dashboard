@@ -1,13 +1,14 @@
 import "server-only";
 import { cache } from "react";
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { getMe } from "@/lib/auth";
 import { getDb, schema as s } from "@/db";
 import type { TaskPriority, TaskStatus } from "@/db/schema";
 
-export type Person = { id: string; name: string; email: string; title: string | null; active: boolean; isAdmin: boolean };
-export type Team = { id: string; slug: string; code: string; name: string; color: string; description: string | null };
-export type Membership = { userId: string; subteamId: string; role: "head" | "cohead" | "member" };
-export type ProjectLite = { id: string; name: string; status: string; subteamId: string | null; targetDate: string | null };
+export type Person = { id: string; name: string; email: string; title: string | null; active: boolean; isAdmin: boolean; exec: "ceo" | "cfo" | "operations" | null; hourlyRate: number | null };
+export type Team = { id: string; slug: string; code: string; name: string; color: string; description: string | null; division: "rov" | "tis" | "industry" | "shared"; sort: number };
+export type Membership = { userId: string; subteamId: string; role: "head" | "cohead" | "member"; title: string | null };
+export type ProjectLite = { id: string; name: string; status: string; subteamId: string | null; targetDate: string | null; division: string; clientId: string | null };
 
 export type Directory = {
   people: Person[];
@@ -21,13 +22,13 @@ export const getDirectory = cache(async (): Promise<Directory> => {
   const db = await getDb();
   const [people, teams, memberships, projects] = await Promise.all([
     db
-      .select({ id: s.users.id, name: s.users.name, email: s.users.email, title: s.users.title, active: s.users.active, isAdmin: s.users.isAdmin })
+      .select({ id: s.users.id, name: s.users.name, email: s.users.email, title: s.users.title, active: s.users.active, isAdmin: s.users.isAdmin, exec: s.users.exec, hourlyRate: s.users.hourlyRate })
       .from(s.users)
       .orderBy(asc(s.users.name)),
     db.select().from(s.subteams).orderBy(asc(s.subteams.sort)),
     db.select().from(s.memberships),
     db
-      .select({ id: s.projects.id, name: s.projects.name, status: s.projects.status, subteamId: s.projects.subteamId, targetDate: s.projects.targetDate })
+      .select({ id: s.projects.id, name: s.projects.name, status: s.projects.status, subteamId: s.projects.subteamId, targetDate: s.projects.targetDate, division: s.projects.division, clientId: s.projects.clientId })
       .from(s.projects)
       .orderBy(asc(s.projects.name)),
   ]);
@@ -57,11 +58,14 @@ export type TaskRow = {
   subtasksDone: number;
   minutes: number;
   openBlockers: number;
+  messages: number;
+  unread: number; // chat messages from others since I last read (only for tasks I'm involved in)
 };
 
 export const getTaskRows = cache(async (): Promise<TaskRow[]> => {
   const db = await getDb();
-  const [tasks, assignees, time, deps] = await Promise.all([
+  const me = await getMe();
+  const [tasks, assignees, time, deps, totals, unreadRows, reads] = await Promise.all([
     db.select().from(s.tasks).orderBy(asc(s.tasks.sortOrder), desc(s.tasks.createdAt)),
     db.select().from(s.taskAssignees),
     db
@@ -69,7 +73,20 @@ export const getTaskRows = cache(async (): Promise<TaskRow[]> => {
       .from(s.timeEntries)
       .groupBy(s.timeEntries.taskId),
     db.select().from(s.taskDependencies),
+    db.select({ taskId: s.comments.taskId, n: sql<number>`count(*)::int` }).from(s.comments).groupBy(s.comments.taskId),
+    me
+      ? db
+          .select({ taskId: s.comments.taskId, n: sql<number>`count(*)::int` })
+          .from(s.comments)
+          .leftJoin(s.taskReads, and(eq(s.taskReads.taskId, s.comments.taskId), eq(s.taskReads.userId, me.id)))
+          .where(and(sql`${s.comments.userId} is distinct from ${me.id}`, or(isNull(s.taskReads.lastReadAt), gt(s.comments.createdAt, s.taskReads.lastReadAt))))
+          .groupBy(s.comments.taskId)
+      : Promise.resolve([]),
+    me ? db.select({ taskId: s.taskReads.taskId, muted: s.taskReads.muted }).from(s.taskReads).where(eq(s.taskReads.userId, me.id)) : Promise.resolve([]),
   ]);
+  const totalBy = new Map(totals.map((r) => [r.taskId, r.n]));
+  const unreadBy = new Map(unreadRows.map((r) => [r.taskId, r.n]));
+  const readBy = new Map(reads.map((r) => [r.taskId, r.muted]));
   const byTask = new Map<string, string[]>();
   for (const a of assignees) byTask.set(a.taskId, [...(byTask.get(a.taskId) ?? []), a.userId]);
   const mins = new Map(time.map((t) => [t.taskId, t.minutes]));
@@ -110,6 +127,9 @@ export const getTaskRows = cache(async (): Promise<TaskRow[]> => {
     subtasksDone: subs.get(t.id)?.[1] ?? 0,
     minutes: mins.get(t.id) ?? 0,
     openBlockers: blockers.get(t.id) ?? 0,
+    messages: totalBy.get(t.id) ?? 0,
+    unread:
+      me && readBy.get(t.id) !== true && (readBy.has(t.id) || t.createdBy === me.id || (byTask.get(t.id) ?? []).includes(me.id)) ? (unreadBy.get(t.id) ?? 0) : 0,
   }));
 });
 
