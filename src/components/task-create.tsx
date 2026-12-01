@@ -20,6 +20,8 @@ type Defaults = {
   dueDate?: string | null;
   priority?: TaskPriority;
   onCreated?: () => void;
+  title?: string;
+  description?: string;
 };
 
 const Ctx = React.createContext<(d: Defaults) => void>(() => {});
@@ -42,8 +44,8 @@ function CreateTaskDialog({ defaults, onClose }: { defaults: Defaults; onClose: 
   const allowed = isExec(me) ? dir.teams.map((t) => t.id) : managedSubteams(me);
   const initialTeam = defaults.subteamId ?? allowed[0] ?? me.memberships[0]?.subteamId ?? dir.teams[0]?.id;
   const blank = () => ({
-    title: "",
-    description: "",
+    title: defaults.title ?? "",
+    description: defaults.description ?? "",
     subteamId: initialTeam,
     projectId: defaults.projectId ?? null,
     status: defaults.status ?? ("todo" as TaskStatus),

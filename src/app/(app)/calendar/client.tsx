@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { format } from "date-fns";
-import { Plus } from "lucide-react";
+import { Plus, Video } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useApp } from "@/components/app-context";
 import { Button, Chip, Dot } from "@/components/ui";
 import { CalendarView } from "@/components/workspace";
@@ -12,7 +13,8 @@ import { isLead } from "@/lib/perm";
 import { cn, shortDate } from "@/lib/utils";
 import type { TaskRow } from "@/lib/data";
 
-export function CalendarClient({ tasks, events }: { tasks: TaskRow[]; events: (EventData & { createdAt: string })[] }) {
+export function CalendarClient({ tasks, events }: { tasks: TaskRow[]; events: (EventData & { createdAt: string; attendeeCount?: number })[] }) {
+  const router = useRouter();
   const { me, dir } = useApp();
   const [dialog, setDialog] = React.useState<{ event?: EventData; date?: string } | null>(null);
   const [team, setTeam] = React.useState<string>("all");
@@ -41,8 +43,12 @@ export function CalendarClient({ tasks, events }: { tasks: TaskRow[]; events: (E
           <Chip active={mine} onClick={() => setMine((v) => !v)}>
             Only my tasks
           </Chip>
+          <Button size="sm" className="ml-auto" onClick={() => router.push("/meetings?new=1")}>
+            <Video />
+            New meeting
+          </Button>
           {isLead(me) && (
-            <Button size="sm" variant="primary" className="ml-auto" onClick={() => setDialog({})}>
+            <Button size="sm" variant="primary" onClick={() => setDialog({})}>
               <Plus />
               New event
             </Button>
@@ -50,7 +56,7 @@ export function CalendarClient({ tasks, events }: { tasks: TaskRow[]; events: (E
         </div>
         <CalendarView
           rows={showTasks ? t : []}
-          events={ev.map((e) => ({ id: e.id, title: e.title, startsAt: e.startsAt, color: EVENT_TYPES.find((x) => x.id === e.type)!.color, onClick: () => setDialog({ event: e }) }))}
+          events={ev.map((e) => ({ id: e.id, title: e.title, startsAt: e.startsAt, color: EVENT_TYPES.find((x) => x.id === e.type)!.color, onClick: () => (e.type === "meeting" && e.attendeeCount ? router.push(`/meetings/${e.id}`) : setDialog({ event: e })) }))}
           onDayClick={isLead(me) ? (d) => setDialog({ date: d }) : undefined}
         />
       </div>
@@ -61,7 +67,7 @@ export function CalendarClient({ tasks, events }: { tasks: TaskRow[]; events: (E
             const type = EVENT_TYPES.find((x) => x.id === e.type)!;
             return (
               <li key={e.id}>
-                <button onClick={() => setDialog({ event: e })} className="w-full rounded-md px-2 py-2 text-left hover:bg-surface-2">
+                <button onClick={() => (e.type === "meeting" && e.attendeeCount ? router.push(`/meetings/${e.id}`) : setDialog({ event: e }))} className="w-full rounded-md px-2 py-2 text-left hover:bg-surface-2">
                   <div className="flex items-center gap-2 text-[13px] font-medium">
                     <span className="size-2 rounded-full" style={{ background: type.color }} />
                     <span className="truncate">{e.title}</span>

@@ -12,6 +12,9 @@ import { isClosed, EVENT_TYPES } from "@/lib/meta";
 import { cn, daysUntil, hours, money, shortDate, todayISO } from "@/lib/utils";
 import { Card, PageHeader, Progress, Stat } from "@/components/ui";
 import { ActivityFeed, TaskMiniList } from "@/components/lists";
+import { PushPrompt } from "@/components/push";
+import { MeetingMiniList } from "./meeting-list";
+import { getMeetings } from "@/lib/meetings-data";
 
 export const metadata = { title: "Home" };
 
@@ -26,7 +29,10 @@ export default async function Home() {
   const overdue = mine.filter((t) => t.dueDate && t.dueDate < today);
   const dueWeek = mine.filter((t) => t.dueDate && daysUntil(t.dueDate) >= 0 && daysUntil(t.dueDate) <= 7);
   const focus = [...mine].sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || (a.priority || 9) - (b.priority || 9)).slice(0, 8);
-  const upcoming = events.filter((e) => daysUntil(e.startsAt.slice(0, 10)) <= 21).slice(0, 6);
+  const upcoming = events.filter((e) => e.type !== "meeting" && daysUntil(e.startsAt.slice(0, 10)) <= 21).slice(0, 6);
+  const myMeetings = (await getMeetings(me))
+    .filter((m) => !m.cancelled && (m.endsAt ?? m.startsAt) >= new Date().toISOString() && (m.createdBy === me.id || m.attendees.some((a) => a.userId === me.id && a.rsvp !== "no")))
+    .slice(0, 4);
   const deadlines = tasks
     .filter((t) => !isClosed(t.status) && t.dueDate && daysUntil(t.dueDate) >= 0 && daysUntil(t.dueDate) <= 7 && (isExec(me) || managedSubteams(me).includes(t.subteamId)))
     .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
@@ -59,6 +65,7 @@ export default async function Home() {
     <>
       <PageHeader title="Home" />
       <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 md:px-6">
+        <PushPrompt />
         <div>
           <h1 className="text-xl font-semibold tracking-tight">
             {greet}, {me.name.split(" ")[0]}
@@ -127,6 +134,17 @@ export default async function Home() {
           </div>
 
           <div className="min-w-0 space-y-6">
+            <Card
+              title="Your meetings"
+              action={
+                <Link href="/meetings?new=1" className="text-xs text-muted hover:text-fg">
+                  Schedule
+                </Link>
+              }
+            >
+              <MeetingMiniList meetings={myMeetings} meId={me.id} />
+            </Card>
+
             {(teachNext.length > 0 || reportsDue.length > 0) && (
               <Card
                 title="Your TIS sessions"

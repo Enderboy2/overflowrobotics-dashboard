@@ -47,6 +47,7 @@ export const users = pgTable("users", {
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   exec: text("exec").$type<ExecRole>(), // ceo | cfo | operations — full management access
   hourlyRate: money("hourly_rate"), // default TIS instructor rate
+  emailMeetings: boolean("email_meetings").notNull().default(true), // meeting invites & reminders by email
   createdAt: ts("created_at").notNull().defaultNow(),
   lastSeenAt: ts("last_seen_at"),
 });
@@ -257,7 +258,71 @@ export const events = pgTable("events", {
   division: text("division").$type<Division>(),
   schoolId: uuid("school_id").references((): AnyPgColumn => schools.id, { onDelete: "set null" }),
   needsCoverage: boolean("needs_coverage").notNull().default(false),
+  // Meetings
+  meetingUrl: text("meeting_url"), // Google Meet / Zoom / Teams link
+  agenda: text("agenda"),
+  minutes: text("minutes"), // notes taken during/after the meeting
+  reminders: integer("reminders").array().notNull().default([]), // minutes before start
+  emailAttendees: boolean("email_attendees").notNull().default(true),
+  seriesId: uuid("series_id"), // shared by every occurrence of a recurring meeting
+  sequence: integer("sequence").notNull().default(0), // bumped on changes, for calendar updates
+  cancelled: boolean("cancelled").notNull().default(false),
+  taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export type Rsvp = "pending" | "yes" | "maybe" | "no";
+
+export const eventAttendees = pgTable(
+  "event_attendees",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    optional: boolean("optional").notNull().default(false),
+    rsvp: text("rsvp").$type<Rsvp>().notNull().default("pending"),
+    rsvpNote: text("rsvp_note"),
+    attended: boolean("attended"),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.userId] })],
+);
+
+/** Each reminder is sent once per meeting and offset. */
+export const eventRemindersSent = pgTable(
+  "event_reminders_sent",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    offsetMin: integer("offset_min").notNull(),
+    sentAt: ts("sent_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.offsetMin] })],
+);
+
+/** Browser/phone push subscriptions (Web Push). */
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  device: text("device"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const emailLog = pgTable("email_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  to: text("to").notNull(),
+  subject: text("subject").notNull(),
+  ok: boolean("ok").notNull(),
+  error: text("error"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 

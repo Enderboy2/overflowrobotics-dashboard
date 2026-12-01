@@ -9,6 +9,7 @@ export type Settings = {
   currency: string;
   season: string;
   seasonStart: string;
+  timeZone: string;
   expenseCategories: string[];
   incomeCategories: string[];
   labels: string[];

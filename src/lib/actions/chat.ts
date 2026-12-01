@@ -74,7 +74,7 @@ export async function getChat(taskId: string, opts: { markRead?: boolean } = {})
         editedAt: c.editedAt?.toISOString() ?? null,
         createdAt: c.createdAt.toISOString(),
         reactions: kinds.map((kind) => ({ kind, userIds: mine.filter((r) => r.kind === kind).map((r) => r.userId) })),
-        files: files.filter((f) => f.commentId === c.id).map(({ commentId: _, ...f }) => f),
+        files: files.filter((f) => f.commentId === c.id).map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size })),
       };
     });
     return { messages, lastReadAt: read?.lastReadAt.toISOString() ?? null, muted: read?.muted ?? false };

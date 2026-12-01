@@ -4,8 +4,9 @@ import * as React from "react";
 import { useApp } from "@/components/app-context";
 import { Button, Card, Field, useAction } from "@/components/ui";
 import { changePassword, updateProfile } from "@/lib/actions/misc";
+import { NotificationSettings } from "@/components/push";
 
-export function SettingsClient({ phone }: { phone: string }) {
+export function SettingsClient({ phone, emailMeetings }: { phone: string; emailMeetings: boolean }) {
   const { me } = useApp();
   const { run, pending } = useAction();
   const [p, setP] = React.useState({ name: me.name, title: me.title ?? "", phone });
@@ -32,6 +33,9 @@ export function SettingsClient({ phone }: { phone: string }) {
             </Button>
           </div>
         </div>
+      </Card>
+      <Card title="Notifications">
+        <NotificationSettings emailMeetings={emailMeetings} />
       </Card>
       <Card title="Password">
         <form

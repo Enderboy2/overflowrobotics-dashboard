@@ -31,6 +31,7 @@ import {
   Factory,
   Building2,
   Camera,
+  Video,
 } from "lucide-react";
 import { useApp } from "./app-context";
 import { cn, hours } from "@/lib/utils";
@@ -44,11 +45,11 @@ import { TaskSheetHost } from "./task-detail";
 
 type Timer = { taskId: string; startedAt: string; number: number; title: string; subteamId: string } | null;
 
-export function Shell({ children, unread, timer }: { children: React.ReactNode; unread: number; timer: Timer }) {
+export function Shell({ children, unread, timer, invites = 0 }: { children: React.ReactNode; unread: number; timer: Timer; invites?: number }) {
   return (
     <ToastProvider>
       <CreateTaskProvider>
-        <Frame unread={unread} timer={timer}>
+        <Frame unread={unread} timer={timer} invites={invites}>
           {children}
         </Frame>
         <React.Suspense>
@@ -59,7 +60,7 @@ export function Shell({ children, unread, timer }: { children: React.ReactNode; 
   );
 }
 
-function Frame({ children, unread, timer }: { children: React.ReactNode; unread: number; timer: Timer }) {
+function Frame({ children, unread, timer, invites }: { children: React.ReactNode; unread: number; timer: Timer; invites: number }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [paletteOpen, setPaletteOpen] = React.useState(false);
   const path = usePathname();
@@ -86,13 +87,13 @@ function Frame({ children, unread, timer }: { children: React.ReactNode; unread:
   return (
     <div className="flex h-dvh overflow-hidden">
       <aside className="hidden w-[232px] shrink-0 border-r border-line bg-bg md:flex">
-        <Sidebar unread={unread} timer={timer} onSearch={() => setPaletteOpen(true)} />
+        <Sidebar unread={unread} invites={invites} timer={timer} onSearch={() => setPaletteOpen(true)} />
       </aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="anim-fade absolute inset-0 bg-black/30" onClick={() => setMobileOpen(false)} />
           <aside className="anim-slide absolute inset-y-0 left-0 flex w-[260px] border-r border-line bg-bg">
-            <Sidebar unread={unread} timer={timer} onSearch={() => setPaletteOpen(true)} />
+            <Sidebar unread={unread} invites={invites} timer={timer} onSearch={() => setPaletteOpen(true)} />
           </aside>
         </div>
       )}
@@ -136,7 +137,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Sidebar({ unread, timer, onSearch }: { unread: number; timer: Timer; onSearch: () => void }) {
+function Sidebar({ unread, invites, timer, onSearch }: { unread: number; invites: number; timer: Timer; onSearch: () => void }) {
   const { me, dir } = useApp();
   const createTask = useCreateTask();
   const myTeams = new Set(me.memberships.map((m) => m.subteamId));
@@ -173,6 +174,7 @@ function Sidebar({ unread, timer, onSearch }: { unread: number; timer: Timer; on
           <NavLink href="/" exact icon={<House />} label="Home" />
           <NavLink href="/my-tasks" icon={<CircleUser />} label="My tasks" />
           <NavLink href="/inbox" icon={<Inbox />} label="Inbox" count={unread} />
+          <NavLink href="/meetings" icon={<Video />} label="Meetings" count={invites} />
         </div>
         <Section title="Workspace">
           <NavLink href="/tasks" icon={<Layers />} label="All tasks" />

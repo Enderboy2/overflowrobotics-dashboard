@@ -6,6 +6,7 @@ import { useApp, type Settings } from "@/components/app-context";
 import { Avatar, Badge, Button, Card, Dialog, Dot, Field, IconButton, Select, Toggle, useAction, useToast } from "@/components/ui";
 import { ActivityFeed, type ActivityItem } from "@/components/lists";
 import { createUser, resetPassword, saveSettings, saveSubteam, setActive, updateUser } from "@/lib/actions/admin";
+import { saveSmtp } from "@/lib/actions/meetings";
 import { ROLE_LABEL } from "@/lib/meta";
 import { ago, cn } from "@/lib/utils";
 import type { Division, ExecRole, SubteamRole } from "@/db/schema";
@@ -14,8 +15,11 @@ import { DIVISIONS } from "@/lib/meta";
 
 type U = { id: string; name: string; email: string; title: string | null; isAdmin: boolean; exec: ExecRole | null; hourlyRate: number | null; financeAccess: boolean; active: boolean; lastSeenAt: string | null; mustChangePassword: boolean };
 
-export function AdminClient({ users, settings, activity }: { users: U[]; settings: Settings; activity: ActivityItem[] }) {
-  const [tab, setTab] = React.useState<"members" | "subteams" | "settings" | "audit">("members");
+type Smtp = { host: string; port: number; secure: boolean; user: string; fromName: string; fromEmail: string; hasPassword: boolean } | null;
+type EmailLogRow = { id: string; to: string; subject: string; ok: boolean; error: string | null; createdAt: string };
+
+export function AdminClient({ users, settings, activity, smtp, emailLog }: { users: U[]; settings: Settings; activity: ActivityItem[]; smtp: Smtp; emailLog: EmailLogRow[] }) {
+  const [tab, setTab] = React.useState<"members" | "subteams" | "settings" | "email" | "audit">("members");
   return (
     <>
       <nav className="flex gap-1 border-b border-line px-4 md:px-6">
@@ -24,6 +28,7 @@ export function AdminClient({ users, settings, activity }: { users: U[]; setting
             ["members", "Members"],
             ["subteams", "Subteams"],
             ["settings", "Settings"],
+            ["email", "Email"],
             ["audit", "Audit log"],
           ] as const
         ).map(([id, label]) => (
@@ -40,6 +45,7 @@ export function AdminClient({ users, settings, activity }: { users: U[]; setting
         {tab === "members" && <Members users={users} />}
         {tab === "subteams" && <Subteams />}
         {tab === "settings" && <SettingsForm settings={settings} />}
+        {tab === "email" && <EmailSettings smtp={smtp} log={emailLog} />}
         {tab === "audit" && <Audit activity={activity} />}
       </div>
     </>
@@ -438,5 +444,92 @@ function Audit({ activity }: { activity: ActivityItem[] }) {
         <ActivityFeed items={list} />
       </Card>
     </>
+  );
+}
+
+function EmailSettings({ smtp, log }: { smtp: Smtp; log: EmailLogRow[] }) {
+  const { me } = useApp();
+  const { run, pending } = useAction();
+  const [f, setF] = React.useState({
+    host: smtp?.host ?? "smtp.gmail.com",
+    port: String(smtp?.port ?? 465),
+    secure: smtp?.secure ?? true,
+    user: smtp?.user ?? "",
+    pass: "",
+    fromName: smtp?.fromName ?? "Overflow Robotics",
+    fromEmail: smtp?.fromEmail ?? "",
+  });
+  const [testTo, setTestTo] = React.useState(me.email);
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const payload = () => ({ ...f, port: Number(f.port) || 465 });
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+      <Card title={smtp ? "Sending email · connected" : "Sending email · not set up yet"}>
+        <div className="space-y-4 p-4">
+          <div className="rounded-md bg-surface-2 px-3 py-2.5 text-[13px] leading-relaxed">
+            <div className="mb-1 font-medium">Using the team Gmail (free, about 500 emails a day)</div>
+            <ol className="list-decimal space-y-0.5 pl-5 text-muted">
+              <li>Sign in to the team Gmail and turn on 2-Step Verification (Google Account → Security).</li>
+              <li>
+                Open{" "}
+                <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer" className="text-info underline">
+                  myaccount.google.com/apppasswords
+                </a>
+                , create one named “Overflow dashboard”, and copy the 16-letter password.
+              </li>
+              <li>Enter the Gmail address and that app password below, then save and send a test.</li>
+            </ol>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[1fr_90px]">
+            <Field label="SMTP server">
+              <input value={f.host} onChange={(e) => set({ host: e.target.value })} className="input" />
+            </Field>
+            <Field label="Port">
+              <input value={f.port} onChange={(e) => set({ port: e.target.value, secure: e.target.value === "465" })} className="input tabular" />
+            </Field>
+            <Field label="Email address (username)">
+              <input type="email" value={f.user} onChange={(e) => set({ user: e.target.value })} className="input" placeholder="overflowrobotics@gmail.com" autoComplete="off" />
+            </Field>
+            <div />
+            <Field label={smtp?.hasPassword ? "App password (saved; leave empty to keep it)" : "App password"}>
+              <input type="password" value={f.pass} onChange={(e) => set({ pass: e.target.value })} className="input" autoComplete="new-password" />
+            </Field>
+            <div />
+            <Field label="Sender name">
+              <input value={f.fromName} onChange={(e) => set({ fromName: e.target.value })} className="input" />
+            </Field>
+            <div />
+          </div>
+          <div className="flex flex-wrap items-end gap-2 border-t border-line pt-4">
+            <Field label="Send a test to" className="min-w-[220px] flex-1">
+              <input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} className="input" />
+            </Field>
+            <Button variant="primary" disabled={pending || !f.user} onClick={() => run(() => saveSmtp(payload(), testTo), { success: "Saved. Test email sent." })}>
+              Save and send test
+            </Button>
+            <Button disabled={pending || !f.user} onClick={() => run(() => saveSmtp(payload()), { success: "Saved" })}>
+              Save without testing
+            </Button>
+          </div>
+          <p className="text-xs text-subtle">The password is stored on the server and never shown again. Push notifications need no setup.</p>
+        </div>
+      </Card>
+      <Card title="Recent emails">
+        <div className="max-h-[520px] divide-y divide-line overflow-y-auto">
+          {log.map((e) => (
+            <div key={e.id} className="px-4 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                <Badge tone={e.ok ? "green" : "red"}>{e.ok ? "Sent" : "Failed"}</Badge>
+                <span className="min-w-0 flex-1 truncate text-fg">{e.subject}</span>
+                <span className="text-subtle">{ago(e.createdAt)}</span>
+              </div>
+              <div className="mt-0.5 truncate text-muted">{e.to}</div>
+              {e.error && <div className="mt-0.5 text-bad">{e.error}</div>}
+            </div>
+          ))}
+          {!log.length && <p className="px-4 py-6 text-center text-[13px] text-subtle">No emails sent yet.</p>}
+        </div>
+      </Card>
+    </div>
   );
 }

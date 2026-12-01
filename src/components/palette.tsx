@@ -3,7 +3,7 @@
 import * as React from "react";
 import * as RD from "@radix-ui/react-dialog";
 import { useRouter } from "next/navigation";
-import { Camera, Factory, GraduationCap, CalendarDays, CircleUser, FolderKanban, House, Inbox, Layers, Package, Plus, Receipt, Search, Shield, Users, Wallet, ChartGantt, Settings } from "lucide-react";
+import { Video, Camera, Factory, GraduationCap, CalendarDays, CircleUser, FolderKanban, House, Inbox, Layers, Package, Plus, Receipt, Search, Shield, Users, Wallet, ChartGantt, Settings } from "lucide-react";
 import { useApp } from "./app-context";
 import { useCreateTask } from "./task-create";
 import { Avatar, StatusIcon } from "./ui";
@@ -40,6 +40,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       { id: "home", label: "Home", icon: <House />, run: go("/"), group: "Go to" },
       { id: "my", label: "My tasks", icon: <CircleUser />, run: go("/my-tasks"), group: "Go to" },
       { id: "inbox", label: "Inbox", icon: <Inbox />, run: go("/inbox"), group: "Go to" },
+      { id: "meetings", label: "Meetings", icon: <Video />, run: go("/meetings"), group: "Go to" },
       { id: "tasks", label: "All tasks", icon: <Layers />, run: go("/tasks"), group: "Go to" },
       { id: "board", label: "Board view", icon: <Layers />, run: go("/tasks?layout=board"), group: "Go to" },
       { id: "projects", label: "Projects", icon: <FolderKanban />, run: go("/projects"), group: "Go to" },
@@ -83,6 +84,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
             },
           ]
         : []),
+      { id: "new-meeting", label: "Schedule a meeting", icon: <Video />, run: go("/meetings?new=1"), group: "Actions" },
       { id: "new-pr", label: "Request a purchase", icon: <Receipt />, run: go("/finance/requests?new=1"), group: "Actions" },
     ];
     const people: Item[] = dir.people

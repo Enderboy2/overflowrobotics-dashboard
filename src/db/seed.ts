@@ -8,6 +8,7 @@ export const DEFAULT_SETTINGS = {
   currency: "EGP",
   season: "2026–27",
   seasonStart: "2026-08-01",
+  timeZone: "Africa/Cairo",
   expenseCategories: [
     "Electronics",
     "Mechanical parts",
@@ -269,12 +270,20 @@ async function seedDemo(db: DB) {
     return x;
   };
   await db.insert(s.events).values([
-    { title: "General meeting", type: "meeting", startsAt: at(2, 18), endsAt: at(2, 20), location: "Lab" },
+
     { title: "Pool test #1", type: "testing", startsAt: at(9, 10), endsAt: at(9, 14), location: "Club pool" },
     { title: "Hardware design review", type: "meeting", startsAt: at(5, 17), endsAt: at(5, 18), subteamId: teams.mechanical.id },
     { title: "MATE regional registration closes", type: "deadline", startsAt: at(21, 0), allDay: true },
     { title: "MATE Egypt Regional", type: "competition", startsAt: at(150, 9), allDay: true, location: "Alexandria" },
   ]);
+
+  // A real meeting with invitees, a Meet link and reminders
+  const [gm] = await db
+    .insert(s.events)
+    .values({ title: "General meeting", type: "meeting", startsAt: at(2, 18), endsAt: at(2, 19), location: "Lab", meetingUrl: "https://meet.google.com/abc-defg-hij", agenda: "- Season timeline\n- Subteam updates (5 min each)\n- TIS schedule for next month", reminders: [1440, 60, 15], createdBy: admin.id })
+    .returning();
+  const everyone = await db.select({ id: s.users.id }).from(s.users);
+  await db.insert(s.eventAttendees).values(everyone.map((u, i) => ({ eventId: gm.id, userId: u.id, rsvp: u.id === admin.id ? ("yes" as const) : i % 4 === 0 ? ("yes" as const) : i % 4 === 1 ? ("maybe" as const) : ("pending" as const) })));
 
   await db.insert(s.budgets).values([
     { season: DEFAULT_SETTINGS.season, subteamId: teams.mechanical.id, amount: 120000 },

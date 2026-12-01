@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { asc } from "drizzle-orm";
+import { asc, desc } from "drizzle-orm";
+import { getSmtp } from "@/lib/notify/mail";
 import { requireMe } from "@/lib/auth";
 import { getDb, schema as s } from "@/db";
 import { getActivity } from "@/lib/queries";
@@ -22,10 +23,16 @@ export default async function AdminPage() {
     getSettings(),
     getActivity({ limit: 300 }),
   ]);
+  const smtp = await getSmtp();
+  const emailLog = await db.select().from(s.emailLog).orderBy(desc(s.emailLog.createdAt)).limit(40);
   return (
     <>
       <PageHeader title="Admin" />
-      <AdminClient users={users.map((u) => ({ ...u, lastSeenAt: u.lastSeenAt?.toISOString() ?? null }))} settings={settings} activity={activity} />
+      <AdminClient users={users.map((u) => ({ ...u, lastSeenAt: u.lastSeenAt?.toISOString() ?? null }))} settings={settings}
+        activity={activity}
+        smtp={smtp ? { host: smtp.host, port: smtp.port, secure: smtp.secure, user: smtp.user, fromName: smtp.fromName, fromEmail: smtp.fromEmail, hasPassword: !!smtp.pass } : null}
+        emailLog={emailLog.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() }))}
+      />
     </>
   );
 }

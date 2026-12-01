@@ -1,0 +1,16 @@
+# Sends due meeting reminders (dashboard, push and email) every 10 minutes.
+# The endpoint is idempotent, so a late or doubled run never sends a reminder twice.
+# To point it at your custom domain, add a repository variable DASHBOARD_URL (Settings → Secrets and variables → Actions → Variables).
+name: Meeting reminders
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: curl -fsS --max-time 60 "${DASHBOARD_URL:-https://overflowrobotics-dashboard.vercel.app}/api/cron/reminders"
+        env:
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
