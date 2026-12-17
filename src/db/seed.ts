@@ -133,6 +133,7 @@ async function seedDemo(db: DB) {
     ["Rana Khaled", "rana", "tis", "head", "TIS Head"],
     ["Yassin Fathy", "yassin", "tis", "cohead", "Lead instructor"],
     ["Tarek Nabil", "tarek", "industry", "head", "Industry Head"],
+    ["Lina Wagdy", "lina", "tis", "pr", "TIS PR"],
   ];
   const userIds: Record<string, string> = {};
   for (const [name, handle, team, role, title] of people) {
@@ -402,9 +403,22 @@ async function seedTis(db: DB, { userIds, adminId, d }: Ctx) {
     .values([
       { name: "Al Nasr Boys School", area: "Shatby", status: "active", billingType: "per_session", billingRate: 2500, contactName: "Mr. Hesham", contactRole: "Activities coordinator", color: "#12A594" },
       { name: "Modern Girls School", area: "Smouha", status: "active", billingType: "per_student_session", billingRate: 120, billingNotes: "Paid at the end of each month for the sessions delivered.", contactName: "Ms. Dina", color: "#D6409F" },
-      { name: "Victoria College", area: "Victoria", status: "prospect", billingType: "per_term", billingRate: 30000, color: "#3E63DD" },
+      { name: "Victoria College", area: "Victoria", status: "prospect", billingType: "per_term", billingRate: 30000, color: "#3E63DD", stage: "meeting", ownerId: userIds.lina, nextFollowUp: d(2), contactName: "Dr. Amal", contactRole: "STEM coordinator", source: "Referral from Al Nasr", expectedStudents: 40, expectedValue: 60000 },
     ])
     .returning();
+  const leads = await db
+    .insert(s.schools)
+    .values([
+      { name: "Sidi Gaber Language School", area: "Sidi Gaber", status: "prospect", billingType: "custom", stage: "contacted", ownerId: userIds.lina, nextFollowUp: d(-2), contactName: "Mr. Fouad", expectedStudents: 25, expectedValue: 30000 },
+      { name: "El Manar International", area: "Miami", status: "prospect", billingType: "custom", stage: "lead", ownerId: userIds.lina, source: "Education fair" },
+      { name: "Rowad School", area: "Agami", status: "prospect", billingType: "custom", stage: "proposal", ownerId: userIds.rana, nextFollowUp: d(5), expectedStudents: 60, expectedValue: 90000 },
+    ])
+    .returning();
+  await db.insert(s.schoolInteractions).values([
+    { schoolId: leads[0].id, kind: "call", summary: "Interested for next term. Wants a demo session for grade 6.", date: d(-9), userId: userIds.lina },
+    { schoolId: leads[2].id, kind: "email", summary: "Sent the proposal (3 classes, per-session pricing).", date: d(-3), userId: userIds.rana },
+  ]);
+  await db.update(s.schools).set({ stage: "won" }).where(sql`status = 'active'`);
   await db.insert(s.schoolStaff).values([
     { schoolId: nasr.id, userId: userIds.yassin, role: "lead" },
     { schoolId: nasr.id, userId: userIds.karim, role: "assistant" },

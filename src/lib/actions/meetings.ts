@@ -59,6 +59,7 @@ const MeetingInput = z.object({
   subteamId: optId,
   projectId: optId,
   taskId: optId,
+  schoolId: optId,
   repeat: z.enum(["none", "weekly", "biweekly", "monthly"]).default("none"),
   repeatCount: z.number().int().min(1).max(52).default(1),
 });
@@ -106,6 +107,7 @@ export async function scheduleMeeting(input: z.input<typeof MeetingInput>) {
           subteamId: v.subteamId,
           projectId: v.projectId,
           taskId: v.taskId,
+          schoolId: v.schoolId,
           seriesId,
           createdBy: me.id,
         })
@@ -167,6 +169,7 @@ export async function updateMeeting(id: string, input: z.input<typeof UpdateInpu
           subteamId: v.subteamId,
           projectId: v.projectId,
           taskId: v.taskId,
+          schoolId: v.schoolId,
           sequence: t.sequence + 1,
         })
         .where(eq(s.events.id, t.id));

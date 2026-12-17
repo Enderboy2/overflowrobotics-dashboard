@@ -67,8 +67,8 @@ export function MeetingsClient({ meetings }: { meetings: MeetingRow[] }) {
                     const people = m.attendees.map((a) => person(a.userId)).filter(Boolean) as { id: string; name: string }[];
                     const rs = my && m.createdBy !== me.id ? RSVP_LABEL[my.rsvp] : null;
                     return (
-                      <div key={m.id} onClick={() => router.push(`/meetings/${m.id}`)} className="flex cursor-default flex-wrap items-center gap-3 border-b border-line/70 px-4 py-3 last:border-0 hover:bg-surface-2/60">
-                        <div className="w-24 shrink-0">
+                      <div key={m.id} onClick={() => router.push(`/meetings/${m.id}`)} className="flex cursor-default items-start gap-3 border-b border-line/70 px-4 py-3 last:border-0 hover:bg-surface-2/60 sm:items-center">
+                        <div className="w-14 shrink-0 sm:w-24">
                           <div className={cn("text-[13px] font-semibold tabular", m.cancelled && "text-muted line-through")}>{format(parseISO(m.startsAt), "HH:mm")}</div>
                           <div className="text-xs text-subtle">{m.endsAt ? `to ${format(parseISO(m.endsAt), "HH:mm")}` : ""}</div>
                         </div>
@@ -83,10 +83,17 @@ export function MeetingsClient({ meetings }: { meetings: MeetingRow[] }) {
                             <span>by {m.createdBy === me.id ? "you" : (person(m.createdBy)?.name ?? "—")}</span>
                             <RsvpSummary attendees={m.attendees} />
                           </div>
+                          <div className="mt-2 flex items-center gap-2 sm:hidden">
+                            {m.cancelled ? <Badge tone="red">Cancelled</Badge> : rs && <Badge tone={rs[1]}>{rs[0]}</Badge>}
+                            <AvatarStack people={people} max={3} size={20} />
+                            <span className="ml-auto">{tab === "upcoming" && <JoinButton m={m} size="sm" />}</span>
+                          </div>
                         </div>
-                        {m.cancelled ? <Badge tone="red">Cancelled</Badge> : rs && <Badge tone={rs[1]}>{rs[0]}</Badge>}
-                        <AvatarStack people={people} max={4} size={20} />
-                        {tab === "upcoming" && <JoinButton m={m} size="sm" />}
+                        <div className="hidden shrink-0 items-center gap-3 sm:flex">
+                          {m.cancelled ? <Badge tone="red">Cancelled</Badge> : rs && <Badge tone={rs[1]}>{rs[0]}</Badge>}
+                          <AvatarStack people={people} max={4} size={20} />
+                          {tab === "upcoming" && <JoinButton m={m} size="sm" />}
+                        </div>
                       </div>
                     );
                   })}

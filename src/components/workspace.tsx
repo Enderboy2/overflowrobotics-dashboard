@@ -230,7 +230,7 @@ export function TaskWorkspace({
     if (!syncUrl || !ready) return;
     const q = viewToParams(view, base);
     const cur = new URLSearchParams(location.search);
-    if (cur.get("task")) q.set("task", cur.get("task")!);
+    for (const k of ["task", "chat", "thread"]) if (cur.get(k)) q.set(k, cur.get(k)!);
     const next = `${location.pathname}${q.toString() ? "?" + q.toString() : ""}`;
     if (next !== location.pathname + location.search) history.replaceState(history.state, "", next);
   }, [view, syncUrl, ready, base]);

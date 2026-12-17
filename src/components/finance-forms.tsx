@@ -6,7 +6,7 @@ import { useApp, type Settings } from "./app-context";
 import { Button, Dialog, Field, IconButton, Select, Toggle, useAction, useToast } from "./ui";
 import { deleteReceivable, deleteSponsor, deleteTransaction, orderRequest, receiveReceivable, saveReceivable, saveRequest, saveSponsor, saveTransaction, uploadReceipt } from "@/lib/actions/finance";
 import { DIVISIONS, SPONSOR_STATUSES } from "@/lib/meta";
-import { isExec, isFinance, managedSubteams } from "@/lib/perm";
+import { isExec, isFinance, managedSubteams, isLeadRole } from "@/lib/perm";
 import { money, todayISO } from "@/lib/utils";
 import type { Division, MoneyDivision, RequestItem, SponsorStatus } from "@/db/schema";
 
@@ -93,7 +93,7 @@ export function TxDialog({ tx, settings, refs, onClose }: { tx?: Tx; settings: S
   const { run, pending } = useAction();
   const fin = isFinance(me);
   const myTeams = managedSubteams(me);
-  const myDivisions = [...new Set(me.memberships.filter((m) => m.role !== "member").map((m) => m.division))];
+  const myDivisions = [...new Set(me.memberships.filter((m) => isLeadRole(m.role)).map((m) => m.division))];
   const canEdit = !tx || fin || (tx.type === "expense" && ((!!tx.subteamId && myTeams.includes(tx.subteamId)) || myDivisions.includes(tx.division as Division)));
   const firstDivision = (tx?.division ?? (fin ? "general" : (myDivisions[0] ?? "rov"))) as MoneyDivision;
   const [f, setF] = React.useState(() => ({
@@ -672,7 +672,7 @@ export function ReceivableDialog({
   const { me, dir, settings } = useApp();
   const { run, pending } = useAction();
   const fin = isFinance(me);
-  const myDivisions = [...new Set(me.memberships.filter((m) => m.role !== "member").map((m) => m.division))];
+  const myDivisions = [...new Set(me.memberships.filter((m) => isLeadRole(m.role)).map((m) => m.division))];
   const base = { ...defaults, ...item };
   const [f, setF] = React.useState(() => ({
     division: (base.division ?? (fin ? "general" : myDivisions[0] ?? "general")) as MoneyDivision,

@@ -72,7 +72,8 @@ export const subteams = pgTable("subteams", {
   division: text("division").$type<Division>().notNull().default("rov"),
 });
 
-export type SubteamRole = "head" | "cohead" | "member";
+/** head and cohead (shown as "Subhead") lead a unit; pr is the TIS partnerships role. */
+export type SubteamRole = "head" | "cohead" | "member" | "pr";
 
 export const memberships = pgTable(
   "memberships",
@@ -594,8 +595,36 @@ export const schools = pgTable("schools", {
   billingNotes: text("billing_notes"),
   color: text("color").notNull().default("#12A594"),
   notes: text("notes"),
+  // Partnerships pipeline (managed by PR)
+  stage: text("stage").$type<PartnerStage>(),
+  ownerId: uuid("owner_id").references(() => users.id, { onDelete: "set null" }),
+  nextFollowUp: date("next_follow_up"),
+  source: text("source"),
+  expectedStudents: integer("expected_students"),
+  expectedValue: money("expected_value"),
+  lostReason: text("lost_reason"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
+
+export type PartnerStage = "lead" | "contacted" | "meeting" | "proposal" | "negotiating" | "won" | "lost";
+export type InteractionKind = "call" | "visit" | "meeting" | "email" | "message" | "note";
+
+/** PR's log of every touchpoint with a school. */
+export const schoolInteractions = pgTable(
+  "school_interactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    schoolId: uuid("school_id")
+      .notNull()
+      .references(() => schools.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<InteractionKind>().notNull().default("note"),
+    summary: text("summary").notNull(),
+    date: date("date").notNull(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("school_interactions_school_idx").on(t.schoolId)],
+);
 
 export type SchoolRole = "lead" | "assistant";
 
@@ -802,3 +831,29 @@ export const devices = pgTable("devices", {
   nextService: date("next_service"),
   notes: text("notes"),
 });
+
+/* ───────────────────────── Availability ───────────────────────── */
+
+export type AvailabilityKind = "event" | "session";
+export type AvailabilityPurpose = "attend" | "cover" | "teach";
+export type AvailabilityStatus = "yes" | "no" | "maybe";
+
+/**
+ * Who can or can't make it: attending a calendar event, covering it for media,
+ * or teaching a TIS session they're assigned to.
+ */
+export const availability = pgTable(
+  "availability",
+  {
+    kind: text("kind").$type<AvailabilityKind>().notNull(),
+    itemId: uuid("item_id").notNull(), // events.id or tis_sessions.id
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    purpose: text("purpose").$type<AvailabilityPurpose>().notNull(),
+    status: text("status").$type<AvailabilityStatus>().notNull(),
+    note: text("note"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.itemId, t.userId, t.purpose] }), index("availability_item_idx").on(t.itemId)],
+);

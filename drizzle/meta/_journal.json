@@ -29,6 +29,13 @@
       "when": 1796165167869,
       "tag": "0003_meetings_push",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797550301551,
+      "tag": "0004_availability_pr",
+      "breakpoints": true
     }
   ]
 }

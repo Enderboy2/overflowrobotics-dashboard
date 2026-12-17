@@ -5,7 +5,9 @@ import { format } from "date-fns";
 import { useApp } from "./app-context";
 import { Button, Dialog, Field, Select, Toggle, useAction } from "./ui";
 import { deleteEvent, deleteProject, saveEvent, saveProject } from "@/lib/actions/misc";
+import { getAvailabilityFor, setAvailability } from "@/lib/actions/availability";
 import { DIVISIONS, EVENT_TYPES, PROJECT_STATUSES } from "@/lib/meta";
+import { cn } from "@/lib/utils";
 import { isExec, isLead, managedSubteams } from "@/lib/perm";
 import type { Division, EventType, ProjectStatus } from "@/db/schema";
 
@@ -161,7 +163,7 @@ export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?
   const [f, setF] = React.useState(() => ({
     title: event?.title ?? "",
     description: event?.description ?? "",
-    type: event?.type ?? ("meeting" as EventType),
+    type: event?.type ?? ("other" as EventType),
     startsAt: event ? local(event.startsAt) : start,
     endsAt: event?.endsAt ? local(event.endsAt) : "",
     allDay: event?.allDay ?? false,
@@ -217,7 +219,7 @@ export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?
         </Field>
         <Field label="Type">
           <Select value={f.type} onChange={(e) => set({ type: e.target.value as EventType })}>
-            {EVENT_TYPES.map((t) => (
+            {EVENT_TYPES.filter((t) => t.id !== "meeting" || event?.type === "meeting").map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
               </option>
@@ -279,6 +281,7 @@ export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?
           <Toggle checked={f.needsCoverage} onChange={(needsCoverage) => set({ needsCoverage })} label="Needs media coverage (the media head assigns people on the Coverage page)" />
         </div>
       </fieldset>
+      {event && event.type !== "deadline" && <EventAttendance eventId={event.id} start={event.startsAt} />}
       {event?.staff && event.staff.length > 0 && (
         <div className="border-t border-line pb-3 pt-3 text-[13px]">
           <span className="label">Covering</span>
@@ -291,5 +294,60 @@ export function EventDialog({ event, defaultDate, open, onOpenChange }: { event?
         </div>
       )}
     </Dialog>
+  );
+}
+
+/** "Will you be there?" for calendar events, with who can't make it. */
+function EventAttendance({ eventId, start }: { eventId: string; start: string }) {
+  const { me, person } = useApp();
+  const { run, pending } = useAction();
+  const [rows, setRows] = React.useState<{ userId: string; status: "yes" | "no" | "maybe"; note: string | null; purpose: string }[] | null>(null);
+  const load = React.useCallback(() => {
+    getAvailabilityFor("event", [eventId]).then((r) => r.ok && setRows(r.data.filter((x) => x.purpose === "attend")));
+  }, [eventId]);
+  React.useEffect(load, [load]);
+  if (!rows) return null;
+  const past = new Date(start).getTime() < Date.now() - 12 * 3600e3;
+  const mine = rows.find((r) => r.userId === me.id);
+  const going = rows.filter((r) => r.status === "yes");
+  const cant = rows.filter((r) => r.status === "no");
+  const answer = (status: "yes" | "no") => {
+    const note = status === "no" ? prompt("Optional: why can't you make it?") : "";
+    if (note === null) return;
+    run(() => setAvailability({ kind: "event", itemId: eventId, purpose: "attend", status, note }), { then: load });
+  };
+  return (
+    <div className="space-y-2 border-t border-line pb-3 pt-3 text-[13px]">
+      {!past && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">Will you be there?</span>
+          <div className="flex rounded-md border border-line bg-surface p-0.5">
+            <button disabled={pending} onClick={() => answer("yes")} className={cn("h-6 rounded px-2.5 text-[12.5px]", mine?.status === "yes" ? "bg-ok/15 font-medium text-ok" : "text-muted hover:text-fg")}>
+              I&apos;ll be there
+            </button>
+            <button disabled={pending} onClick={() => answer("no")} className={cn("h-6 rounded px-2.5 text-[12.5px]", mine?.status === "no" ? "bg-bad/10 font-medium text-bad" : "text-muted hover:text-fg")}>
+              Can&apos;t attend
+            </button>
+          </div>
+        </div>
+      )}
+      {(going.length > 0 || cant.length > 0) && (
+        <div className="space-y-1 text-xs text-muted">
+          {going.length > 0 && <div>Going: {going.map((r) => person(r.userId)?.name.split(" ")[0]).join(", ")}</div>}
+          {cant.length > 0 && (
+            <div>
+              Can&apos;t attend:{" "}
+              {cant.map((r, i) => (
+                <span key={r.userId}>
+                  {i > 0 && ", "}
+                  {person(r.userId)?.name.split(" ")[0]}
+                  {r.note && <span className="text-subtle"> (“{r.note}”)</span>}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema as s } from "@/db";
 import type { DB } from "@/db";
@@ -31,7 +31,7 @@ async function approvers(db: DB) {
   return (await db.select({ id: s.users.id, exec: s.users.exec, isAdmin: s.users.isAdmin }).from(s.users).where(eq(s.users.active, true))).filter((u) => u.exec || u.isAdmin).map((u) => u.id);
 }
 async function leadsOf(db: DB, subteamId: string) {
-  return (await db.select().from(s.memberships).where(and(eq(s.memberships.subteamId, subteamId), ne(s.memberships.role, "member")))).map((m) => m.userId);
+  return (await db.select().from(s.memberships).where(and(eq(s.memberships.subteamId, subteamId), inArray(s.memberships.role, ["head", "cohead"])))).map((m) => m.userId);
 }
 
 /* ───────── Receipts ───────── */

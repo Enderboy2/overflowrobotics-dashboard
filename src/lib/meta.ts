@@ -59,7 +59,7 @@ export const SPONSOR_STATUSES: { id: SponsorStatus; label: string; tone: Tone }[
 
 export type Tone = "gray" | "blue" | "amber" | "green" | "red" | "violet";
 
-export const ROLE_LABEL = { head: "Head", cohead: "Subhead", member: "Member" } as const;
+export const ROLE_LABEL = { head: "Head", cohead: "Subhead", member: "Member", pr: "PR" } as const;
 
 export const DIVISIONS = [
   { id: "rov", label: "ROV team", short: "ROV", color: "#3E63DD" },

@@ -20,7 +20,7 @@ export function ExpectedClient({ rows, refs, accounts }: { rows: Receivable[]; r
   const [edit, setEdit] = React.useState<Receivable | "new" | null>(null);
   const [receive, setReceive] = React.useState<Receivable | null>(null);
   const fin = isFinance(me);
-  const canAdd = fin || me.memberships.some((m) => m.role !== "member" && (m.division === "tis" || m.division === "industry"));
+  const canAdd = fin || me.memberships.some((m) => (m.role === "head" || m.role === "cohead") && (m.division === "tis" || m.division === "industry"));
   const list = rows.filter(
     (r) =>
       (div === "all" || r.division === div) &&

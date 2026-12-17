@@ -556,7 +556,7 @@ function Composer({ taskId, parentId, onSent }: { taskId: string; parentId: stri
               send();
             }
           }}
-          placeholder={parentId ? "Reply in thread…" : "Message the task. @ to mention, drop files to attach"}
+          placeholder={parentId ? "Reply in thread…" : "Write a message. @ to mention someone"}
           className="block w-full resize-none bg-transparent px-3 py-2.5 text-[13.5px] outline-none placeholder:text-subtle"
         />
         <div className="flex items-center gap-1 px-2 pb-2">

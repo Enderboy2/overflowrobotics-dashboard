@@ -152,7 +152,7 @@ export async function saveEvent(id: string | null, input: z.input<typeof EventIn
           .select({ userId: s.memberships.userId, role: s.memberships.role, division: s.subteams.division })
           .from(s.memberships)
           .innerJoin(s.subteams, eq(s.subteams.id, s.memberships.subteamId))
-      ).filter((m) => m.division === "shared" && m.role !== "member");
+      ).filter((m) => m.division === "shared" && (m.role === "head" || m.role === "cohead"));
       await notify(db, me.id, mediaLeads.map((m) => m.userId), { title: `Coverage needed: ${v.title}`, body: new Date(v.startsAt).toDateString(), href: "/coverage" });
     }
     done();

@@ -9,7 +9,7 @@ import { getDb, schema as s } from "@/db";
 import type { DB } from "@/db";
 import type { StaffRole } from "@/db/schema";
 import { actor, deny } from "@/lib/auth";
-import { isFinance, managesDivision, type Me } from "@/lib/perm";
+import { isFinance, isPR, managesDivision, type Me } from "@/lib/perm";
 import { log, notify } from "@/lib/log";
 import { safe } from "@/lib/safe";
 
@@ -109,6 +109,120 @@ export async function setSchoolStaff(schoolId: string, rows: { userId: string; r
       v.filter((r) => !before.includes(r.userId)).map((r) => r.userId),
       { title: `You were added to ${school?.name} as an instructor`, href: `/tis/schools/${schoolId}` },
     );
+    done();
+  });
+}
+
+/* ───────── Partnerships (PR) ───────── */
+
+const STAGE = z.enum(["lead", "contacted", "meeting", "proposal", "negotiating", "won", "lost"]);
+const PartnerInput = z.object({
+  name: z.string().trim().min(1).max(160),
+  area: optStr,
+  address: optStr,
+  contactName: optStr,
+  contactRole: optStr,
+  contactPhone: optStr,
+  contactEmail: optStr,
+  stage: STAGE,
+  ownerId: optId,
+  nextFollowUp: DATE.nullish().or(z.literal("")).transform((v) => v || null),
+  source: optStr,
+  expectedStudents: z.number().int().min(0).max(10000).nullish().transform((v) => v ?? null),
+  expectedValue: z.number().min(0).nullish().transform((v) => v ?? null),
+  lostReason: optStr,
+  notes: optStr,
+});
+
+/** PR adds and updates schools we want to work with. Billing stays with TIS leads and finance. */
+export async function savePartner(id: string | null, input: z.input<typeof PartnerInput>) {
+  return safe(async () => {
+    const me = await actor();
+    if (!isPR(me)) deny("Only TIS PR and TIS leads can manage school partnerships.");
+    const v = PartnerInput.parse(input);
+    const db = await getDb();
+    if (id) {
+      const [before] = await db.select().from(s.schools).where(eq(s.schools.id, id));
+      if (!before) deny("School not found");
+      await db
+        .update(s.schools)
+        .set({ ...v, ...(v.stage === "won" && before.status === "prospect" ? { status: "active" as const } : {}) })
+        .where(eq(s.schools.id, id));
+      if (before.stage !== v.stage) await stageChanged(db, me, id, v.name, before.stage, v.stage);
+      if (v.ownerId && v.ownerId !== before.ownerId) await notify(db, me.id, [v.ownerId], { title: `You now own the relationship with ${v.name}`, href: `/tis/partners?s=${id}` });
+    } else {
+      const [row] = await db
+        .insert(s.schools)
+        .values({ ...v, status: v.stage === "won" ? "active" : "prospect", billingType: "custom" })
+        .returning();
+      id = row.id;
+      await log(db, me.id, "school", id, "lead", { name: v.name, stage: v.stage });
+      if (v.ownerId) await notify(db, me.id, [v.ownerId], { title: `New school lead for you: ${v.name}`, href: `/tis/partners?s=${id}` });
+    }
+    done();
+    return id;
+  });
+}
+
+async function stageChanged(db: DB, me: Me, schoolId: string, name: string, from: string | null, to: string) {
+  await log(db, me.id, "school", schoolId, "stage", { name, from, to });
+  await db.insert(s.schoolInteractions).values({ schoolId, kind: "note", summary: `Moved to ${to === "meeting" ? "meeting scheduled" : to}`, date: format(new Date(), "yyyy-MM-dd"), userId: me.id });
+  if (to === "won") {
+    const rows = await db
+      .select({ userId: s.memberships.userId, role: s.memberships.role, division: s.subteams.division })
+      .from(s.memberships)
+      .innerJoin(s.subteams, eq(s.subteams.id, s.memberships.subteamId));
+    const tisLeads = rows.filter((r) => r.division === "tis" && (r.role === "head" || r.role === "cohead")).map((r) => r.userId);
+    await notify(db, me.id, tisLeads, { title: `New partner school: ${name}`, body: "Set up its payment plan, instructors and classes.", href: `/tis/schools/${schoolId}` });
+  }
+}
+
+export async function setPartnerStage(id: string, stage: z.infer<typeof STAGE>) {
+  return safe(async () => {
+    const me = await actor();
+    if (!isPR(me)) deny("Only TIS PR and TIS leads can move schools through the pipeline.");
+    const v = STAGE.parse(stage);
+    const db = await getDb();
+    const [before] = await db.select().from(s.schools).where(eq(s.schools.id, id));
+    if (!before) deny("School not found");
+    if (before.stage === v) return;
+    await db
+      .update(s.schools)
+      .set({ stage: v, ...(v === "won" && before.status === "prospect" ? { status: "active" as const } : {}) })
+      .where(eq(s.schools.id, id));
+    await stageChanged(db, me, id, before.name, before.stage, v);
+    done();
+  });
+}
+
+const InteractionInput = z.object({
+  schoolId: z.string().uuid(),
+  kind: z.enum(["call", "visit", "meeting", "email", "message", "note"]),
+  summary: z.string().trim().min(1).max(4000),
+  date: DATE,
+  nextFollowUp: DATE.nullish().or(z.literal("")).transform((v) => v || null),
+});
+
+export async function logInteraction(input: z.input<typeof InteractionInput>) {
+  return safe(async () => {
+    const me = await actor();
+    if (!isPR(me)) deny("Only TIS PR and TIS leads can log school contact.");
+    const v = InteractionInput.parse(input);
+    const db = await getDb();
+    await db.insert(s.schoolInteractions).values({ schoolId: v.schoolId, kind: v.kind, summary: v.summary, date: v.date, userId: me.id });
+    if (v.nextFollowUp !== undefined) await db.update(s.schools).set({ nextFollowUp: v.nextFollowUp }).where(eq(s.schools.id, v.schoolId));
+    done();
+  });
+}
+
+export async function deleteInteraction(id: string) {
+  return safe(async () => {
+    const me = await actor();
+    const db = await getDb();
+    const [row] = await db.select().from(s.schoolInteractions).where(eq(s.schoolInteractions.id, id));
+    if (!row) return;
+    if (row.userId !== me.id && !managesDivision(me, "tis")) deny();
+    await db.delete(s.schoolInteractions).where(eq(s.schoolInteractions.id, id));
     done();
   });
 }

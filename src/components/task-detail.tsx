@@ -228,10 +228,10 @@ function Detail({
         )}
       </header>
 
-      <div className="grid min-h-0 flex-1 overflow-y-auto lg:grid-cols-[1fr_260px] lg:overflow-hidden">
+      <div className={cn("grid min-h-0 flex-1 lg:grid-cols-[1fr_260px] lg:overflow-hidden", tab === "chat" ? "overflow-hidden" : "overflow-y-auto")}>
         {/* Main column */}
         {tab === "chat" ? (
-          <div className="flex min-h-[70vh] min-w-0 flex-col lg:min-h-0">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <div className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-3 lg:px-7">
               <StatusIcon status={t.status} />
               <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{t.title}</span>
@@ -262,7 +262,7 @@ function Detail({
         )}
 
         {/* Properties */}
-        <aside className="border-t border-line bg-bg/50 px-5 py-5 lg:overflow-y-auto lg:border-l lg:border-t-0">
+        <aside className={cn("border-t border-line bg-bg/50 px-5 py-5 lg:block lg:overflow-y-auto lg:border-l lg:border-t-0", tab === "chat" && "hidden")}>
           <Props>
             <Prop label="Status">
               <StatusPicker value={t.status} disabled={!data.canWork} onChange={(status) => patch({ status })} />

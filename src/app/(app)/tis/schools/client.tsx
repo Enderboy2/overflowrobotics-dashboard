@@ -18,7 +18,7 @@ export function SchoolsClient() {
   const [adding, setAdding] = React.useState(false);
   const [status, setStatus] = React.useState<string>("current");
   const fin = isFinance(me) || t.isManager;
-  const list = t.schools.filter((s) => (status === "current" ? s.status === "active" || s.status === "prospect" || s.status === "paused" : s.status === "ended"));
+  const list = t.schools.filter((s) => (status === "current" ? s.status === "active" || s.status === "paused" : s.status === "ended"));
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-4 md:px-6">
       <div className="mb-3 flex items-center gap-1.5">
@@ -28,6 +28,9 @@ export function SchoolsClient() {
         <Chip active={status === "ended"} onClick={() => setStatus("ended")}>
           Ended
         </Chip>
+        <Link href="/tis/partners" className="ml-2 text-xs text-muted hover:text-fg">
+          Schools we&apos;re talking to are in Partnerships →
+        </Link>
         {t.isManager && (
           <Button size="sm" variant="primary" className="ml-auto" onClick={() => setAdding(true)}>
             <Plus />

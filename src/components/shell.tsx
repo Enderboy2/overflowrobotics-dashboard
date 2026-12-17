@@ -211,7 +211,7 @@ function Sidebar({ unread, invites, timer, onSearch }: { unread: number; invites
             .map((t) => (
               <NavLink key={t.id} href={`/teams/${t.slug}`} color={t.color} label={t.name} />
             ))}
-          {(inDivision(me, "shared") || managesDivision(me, "tis")) && <NavLink href="/coverage" icon={<Camera />} label="Coverage" />}
+          {(inDivision(me, "shared") || isLead(me)) && <NavLink href="/coverage" icon={<Camera />} label="Coverage" />}
         </Section>
         <Section title="Operations">
           <NavLink href="/finance" icon={<Wallet />} label={seesFinance(me) ? "Finance" : "Purchases"} />

@@ -7,7 +7,7 @@ import type { TaskPriority, TaskStatus } from "@/db/schema";
 
 export type Person = { id: string; name: string; email: string; title: string | null; active: boolean; isAdmin: boolean; exec: "ceo" | "cfo" | "operations" | null; hourlyRate: number | null };
 export type Team = { id: string; slug: string; code: string; name: string; color: string; description: string | null; division: "rov" | "tis" | "industry" | "shared"; sort: number };
-export type Membership = { userId: string; subteamId: string; role: "head" | "cohead" | "member"; title: string | null };
+export type Membership = { userId: string; subteamId: string; role: "head" | "cohead" | "member" | "pr"; title: string | null };
 export type ProjectLite = { id: string; name: string; status: string; subteamId: string | null; targetDate: string | null; division: string; clientId: string | null };
 
 export type Directory = {

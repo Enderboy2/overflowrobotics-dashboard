@@ -45,13 +45,18 @@ export function JoinButton({ m, size = "md" }: { m: Pick<MeetingRow, "meetingUrl
 
 const local = (iso: string) => format(parseISO(iso), "yyyy-MM-dd'T'HH:mm");
 
-export function MeetingDialog({ meeting, defaults, onClose, onSaved }: { meeting?: MeetingRow; defaults?: { start?: string; attendeeIds?: string[]; projectId?: string; taskId?: string; title?: string }; onClose: () => void; onSaved?: (id: string) => void }) {
+export function MeetingDialog({ meeting, defaults, onClose, onSaved }: { meeting?: MeetingRow; defaults?: { start?: string; attendeeIds?: string[]; projectId?: string; taskId?: string; title?: string; schoolId?: string; division?: Division; location?: string; agenda?: string }; onClose: () => void; onSaved?: (id: string) => void }) {
   const { me, dir, activePeople } = useApp();
   const { run, pending } = useAction();
+  // next full hour during the day, otherwise 6 pm (today if it's still early, else tomorrow)
   const startDefault = defaults?.start ?? (() => {
     const d = new Date();
     d.setMinutes(0, 0, 0);
     d.setHours(d.getHours() + 1);
+    if (d.getHours() < 9 || d.getHours() > 20) {
+      if (d.getHours() > 20) d.setDate(d.getDate() + 1);
+      d.setHours(18);
+    }
     return format(d, "yyyy-MM-dd'T'HH:mm");
   })();
   const [f, setF] = React.useState(() => ({
@@ -59,15 +64,16 @@ export function MeetingDialog({ meeting, defaults, onClose, onSaved }: { meeting
     start: meeting ? local(meeting.startsAt) : startDefault,
     duration: meeting?.endsAt ? String(Math.round((parseISO(meeting.endsAt).getTime() - parseISO(meeting.startsAt).getTime()) / 60e3)) : "60",
     meetingUrl: meeting?.meetingUrl ?? "",
-    location: meeting?.location ?? "",
-    agenda: meeting?.agenda ?? "",
+    location: meeting?.location ?? defaults?.location ?? "",
+    agenda: meeting?.agenda ?? defaults?.agenda ?? "",
     attendees: meeting ? meeting.attendees.filter((a) => a.userId !== meeting.createdBy).map((a) => ({ userId: a.userId, optional: a.optional })) : (defaults?.attendeeIds ?? []).filter((id) => id !== me.id).map((userId) => ({ userId, optional: false })),
     reminders: meeting?.reminders ?? [1440, 60],
     emailAttendees: meeting?.emailAttendees ?? true,
-    division: (meeting?.division ?? "") as Division | "",
+    division: (meeting?.division ?? defaults?.division ?? "") as Division | "",
     subteamId: meeting?.subteamId ?? "",
     projectId: meeting?.projectId ?? defaults?.projectId ?? "",
     taskId: meeting?.taskId ?? defaults?.taskId ?? "",
+    schoolId: meeting?.schoolId ?? defaults?.schoolId ?? "",
     repeat: "none" as "none" | "weekly" | "biweekly" | "monthly",
     repeatCount: "4",
     scope: "one" as "one" | "future",
@@ -77,7 +83,7 @@ export function MeetingDialog({ meeting, defaults, onClose, onSaved }: { meeting
   const members = (pred: (m: (typeof dir.memberships)[number]) => boolean) => [...new Set(dir.memberships.filter(pred).map((m) => m.userId))].filter((id) => activePeople.some((p) => p.id === id));
   const groups = [
     { label: "Everyone", ids: activePeople.map((p) => p.id) },
-    { label: "All heads & subheads", ids: members((m) => m.role !== "member") },
+    { label: "All heads & subheads", ids: members((m) => m.role === "head" || m.role === "cohead") },
     { label: "CEO, CFO & Operations", ids: activePeople.filter((p) => p.exec).map((p) => p.id) },
     ...DIVISIONS.filter((d) => d.id !== "general").map((d) => ({ label: `All of ${d.label}`, ids: members((m) => dir.teams.find((t) => t.id === m.subteamId)?.division === d.id) })),
     ...dir.teams.map((t) => ({ label: t.name, ids: members((m) => m.subteamId === t.id) })),
@@ -99,6 +105,7 @@ export function MeetingDialog({ meeting, defaults, onClose, onSaved }: { meeting
       subteamId: f.subteamId,
       projectId: f.projectId,
       taskId: f.taskId,
+      schoolId: f.schoolId,
     };
     if (meeting)
       run(() => updateMeeting(meeting.id, { ...payload, scope: f.scope }), {

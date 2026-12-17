@@ -29,7 +29,7 @@ export function TeamClient({
   currency: string;
 }) {
   const { dir, person } = useApp();
-  const rank = { head: 0, cohead: 1, member: 2 };
+  const rank = { head: 0, cohead: 1, pr: 2, member: 3 };
   const members = dir.memberships
     .filter((m) => m.subteamId === team.id)
     .map((m) => ({ ...m, p: person(m.userId)! }))

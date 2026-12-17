@@ -18,6 +18,7 @@ import {
   setSchoolStaff,
   updateSession,
 } from "@/lib/actions/tis";
+import { setAvailability } from "@/lib/actions/availability";
 import { BILLING_TYPES, SESSION_STATUSES } from "@/lib/meta";
 import { isFinance, managesDivision } from "@/lib/perm";
 import { cn, hours, money, todayISO } from "@/lib/utils";
@@ -82,8 +83,12 @@ export function sessionTitle(t: Ctx, ses: TisSession) {
   return t.lesson(ses.lessonId)?.title ?? ses.title ?? "Session";
 }
 
+/** Assigned instructors who said they can't make it. */
+export const instructorsOut = (ses: TisSession) => ses.out.filter((o) => o.purpose === "teach" && ses.staff.some((st) => st.userId === o.userId && st.role !== "media"));
+
 /** Past scheduled sessions that still need a report. */
 export const needsReport = (ses: TisSession) => ses.status === "scheduled" && ses.date < todayISO();
+const started = (ses: TisSession) => new Date(`${ses.date}T${ses.startTime ?? "23:59"}:00`).getTime() < Date.now();
 
 export function SessionLine({ ses, onOpen, showSchool = true }: { ses: TisSession; onOpen: () => void; showSchool?: boolean }) {
   const t = useTis();
@@ -108,6 +113,7 @@ export function SessionLine({ ses, onOpen, showSchool = true }: { ses: TisSessio
         </div>
       </div>
       {late && <Badge tone="red">Needs report</Badge>}
+      {!late && ses.status === "scheduled" && instructorsOut(ses).length > 0 && <Badge tone="amber">{instructorsOut(ses).length} can&apos;t make it</Badge>}
       {ses.needsCoverage && (
         <span title={media.length ? "Media assigned" : "Needs media coverage"} className={cn("flex items-center gap-1 text-xs", media.length ? "text-muted" : "text-warn")}>
           <Camera className="size-3.5" />
@@ -164,6 +170,20 @@ export function SessionDialog({ ses, onClose }: { ses: TisSession; onClose: () =
               </Button>
             )}
             {(canManage || t.canCover) && ses.status !== "delivered" && <Button onClick={() => setMode("edit")}>Edit</Button>}
+            {ses.status === "scheduled" && instructors.some((x) => x.userId === me.id) && !started(ses) && (
+              <Button
+                variant="ghost"
+                disabled={pending}
+                onClick={() => {
+                  const out = ses.out.some((o) => o.userId === me.id && o.purpose === "teach");
+                  const note = out ? "" : prompt("Why can't you make it? Your school lead and the TIS heads are told so they can find a replacement.");
+                  if (note === null) return;
+                  run(() => setAvailability({ kind: "session", itemId: ses.id, purpose: "teach", status: out ? "yes" : "no", note }), { success: out ? "Marked available again" : "Your lead was told" });
+                }}
+              >
+                {ses.out.some((o) => o.userId === me.id && o.purpose === "teach") ? "I can make it after all" : "I can't make it"}
+              </Button>
+            )}
             {canDeliver && (
               <Button variant="primary" onClick={() => setMode("deliver")}>
                 Mark as delivered
@@ -225,6 +245,11 @@ export function SessionDialog({ ses, onClose }: { ses: TisSession; onClose: () =
                     <span className="flex-1">
                       {p?.name}
                       <span className="ml-1.5 text-xs text-muted">{x.role === "lead" ? "Lead" : "Assistant"}</span>
+                      {ses.out.some((o) => o.userId === x.userId && o.purpose === "teach") && (
+                        <span className="ml-2 text-xs font-medium text-warn">
+                          Can&apos;t make it{ses.out.find((o) => o.userId === x.userId)?.note ? ` · ${ses.out.find((o) => o.userId === x.userId)?.note}` : ""}
+                        </span>
+                      )}
                     </span>
                     {ses.status === "delivered" && (seesPay || mine) && (
                       <>

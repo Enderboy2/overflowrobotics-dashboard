@@ -25,7 +25,7 @@ const tempPassword = () => randomBytes(9).toString("base64url");
 const Memberships = z.array(
   z.object({
     subteamId: z.string().uuid(),
-    role: z.enum(["head", "cohead", "member"]),
+    role: z.enum(["head", "cohead", "member", "pr"]),
     title: z
       .string()
       .trim()

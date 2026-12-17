@@ -278,6 +278,7 @@ function UserDialog({ user, onClose, onCreated }: { user?: U; onClose: () => voi
                   <option value="member">Member</option>
                   <option value="cohead">Subhead</option>
                   <option value="head">Head</option>
+                  {t.division === "tis" && <option value="pr">PR (school partnerships)</option>}
                 </Select>
               </div>
             ))}

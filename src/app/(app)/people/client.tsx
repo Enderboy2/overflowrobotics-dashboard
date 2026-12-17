@@ -14,7 +14,7 @@ export function PeopleClient({ stats }: { stats: Stats }) {
   const { dir, activePeople } = useApp();
   const [team, setTeam] = React.useState("all");
   const [q, setQ] = React.useState("");
-  const rank = { head: 0, cohead: 1, member: 2 };
+  const rank = { head: 0, cohead: 1, pr: 2, member: 3 };
   const rows = activePeople
     .map((p) => ({ p, ms: dir.memberships.filter((m) => m.userId === p.id) }))
     .filter(({ p, ms }) => (team === "all" || ms.some((m) => m.subteamId === team)) && p.name.toLowerCase().includes(q.toLowerCase()))

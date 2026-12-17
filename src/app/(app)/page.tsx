@@ -254,7 +254,7 @@ export default async function Home() {
                             <span style={{ color: type.color }}>{type.label}</span>
                             {!e.allDay && ` · ${format(d, "HH:mm")}`}
                             {e.location && ` · ${e.location}`}
-                            {` · ${shortDate(e.startsAt)}`}
+
                           </div>
                         </div>
                       </li>
