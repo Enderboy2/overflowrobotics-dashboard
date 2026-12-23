@@ -5,6 +5,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { useApp } from "@/components/app-context";
 import { Avatar, Card, PageHeader, Stat } from "@/components/ui";
+import { EnrollButton } from "@/components/enroll";
 import { TaskWorkspace, type SavedView } from "@/components/workspace";
 import { BudgetMeter } from "@/components/charts";
 import { EVENT_TYPES, ROLE_LABEL, isClosed } from "@/lib/meta";
@@ -61,7 +62,7 @@ export function TeamClient({
           <Stat label="Logged this week" value={hours(Object.values(weekMinutes).reduce((a, b) => a + b, 0))} />
         </div>
         <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_320px]">
-          <Card title={`Members · ${members.length}`}>
+          <Card title={`Members · ${members.length}`} action={<EnrollButton subteamId={team.id} />}>
             <div className="grid gap-x-6 px-4 py-2 sm:grid-cols-2">
               {load.map((m) => (
                 <Link key={m.userId} href={`/people/${m.userId}`} className="flex items-center gap-3 rounded-md py-1.5 hover:bg-surface-2/60">
@@ -85,7 +86,7 @@ export function TeamClient({
                   </span>
                 </Link>
               ))}
-              {!members.length && <p className="py-4 text-[13px] text-subtle">No members yet. Admins add people from the Admin page.</p>}
+              {!members.length && <p className="py-4 text-[13px] text-subtle">No members yet.</p>}
             </div>
           </Card>
           <div className="space-y-4">

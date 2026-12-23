@@ -26,7 +26,7 @@ Press `⌘K` / `Ctrl+K` anywhere to search or jump. Press `C` to create a task.
 ## Roles
 
 - **Member** can see tasks, work on what's assigned to them, request purchases, and see their own sessions, earnings and reimbursements.
-- **Head / Subhead** (per unit; subheads can carry a title like "Control" or "Vision") manages their unit's tasks and inventory, gives first approval on purchases, and sees their division's money. TIS heads manage schools, curriculum and schedules. A school's **lead instructor** can schedule and deliver sessions at that school. Industry heads manage clients and projects, and a project's lead can move it through phases.
+- **Head / Subhead** (per unit; subheads can carry a title like "Control" or "Vision") manages their unit's tasks and inventory, gives first approval on purchases, and sees their division's money. They can also enroll people into units they lead (**Add person** on the unit page or People), as members or, in TIS, as PR. Making someone a head or subhead, or giving finance access, stays with admins and executives. TIS heads manage schools, curriculum and schedules. A school's **lead instructor** can schedule and deliver sessions at that school. Industry heads manage clients and projects, and a project's lead can move it through phases.
 - **Media head** assigns coverage for any event or TIS session.
 - **PR** (a TIS role set in Admin) manages the school partnerships pipeline. PR can't see payroll or change billing.
 - **CEO, CFO, Operations** can manage everything, give the final approval on purchases, see all money, and pay instructors. They also manage accounts on the Admin page.

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { Avatar, Badge, Chip, Dot } from "@/components/ui";
+import { EnrollButton } from "@/components/enroll";
 import { ROLE_LABEL } from "@/lib/meta";
 import { cn, hours } from "@/lib/utils";
 
@@ -36,6 +37,7 @@ export function PeopleClient({ stats }: { stats: Stats }) {
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-subtle" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people" className="h-7 w-48 rounded-md border border-line bg-surface pl-7 pr-2 text-[12.5px] outline-none placeholder:text-subtle" />
         </div>
+        <EnrollButton subteamId={team === "all" ? undefined : team} primary />
       </div>
       <div className="overflow-hidden rounded-lg border border-line bg-surface">
         <div className="hidden grid-cols-[1fr_220px_80px_80px_100px_100px] gap-4 border-b border-line px-4 py-2 text-xs text-muted md:grid">

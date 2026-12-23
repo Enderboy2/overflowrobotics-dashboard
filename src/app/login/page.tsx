@@ -16,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <p className="mt-1 text-[13px] text-muted">For Overflow Robotics members only.</p>
         <LoginForm next={next ?? "/"} />
         <p className="mt-8 text-xs leading-relaxed text-subtle">
-          No account yet, or forgot your password? Ask the team admin. They can create your account or reset your password.
+          No account yet, or forgot your password? Your head or subhead can create your account. The team admin can reset your password.
         </p>
       </div>
     </main>

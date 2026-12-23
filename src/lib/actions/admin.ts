@@ -7,8 +7,8 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { getDb, schema as s } from "@/db";
 import { actor, deny } from "@/lib/auth";
-import { log } from "@/lib/log";
-import { isExec } from "@/lib/perm";
+import { log, notify } from "@/lib/log";
+import { isExec, isLeadRole, manages } from "@/lib/perm";
 import { safe } from "@/lib/safe";
 
 const done = () => revalidatePath("/", "layout");
@@ -67,6 +67,67 @@ export async function createUser(input: z.input<typeof UserInput>) {
     await log(db, me.id, "user", u.id, "created", { name: v.name, email: v.email });
     done();
     return { id: u.id, password };
+  });
+}
+
+const EnrollInput = z.object({
+  name: z.string().trim().min(1, "Enter their name").max(80),
+  email: z.string().trim().toLowerCase().email("Enter a valid email"),
+  title: z
+    .string()
+    .trim()
+    .max(80)
+    .nullish()
+    .transform((v) => v || null),
+  subteamId: z.string().uuid(),
+  role: z.enum(["member", "pr"]), // leads never hand out lead, finance or admin access
+});
+
+/**
+ * Heads and subheads enroll people into a unit they lead. Creates an account, or adds someone who
+ * already has one. Returns a temporary password only for accounts nobody has signed in to yet.
+ */
+export async function enrollMember(input: z.input<typeof EnrollInput>) {
+  return safe(async () => {
+    const me = await actor();
+    const v = EnrollInput.parse(input);
+    if (!manages(me, v.subteamId)) deny("You can only enroll people into units you lead.");
+    const db = await getDb();
+    const [unit] = await db.select().from(s.subteams).where(eq(s.subteams.id, v.subteamId));
+    if (!unit) deny("Unit not found");
+    if (v.role === "pr" && unit.division !== "tis") deny("PR is a Tech in Schools role.");
+
+    const [existing] = await db.select().from(s.users).where(eq(s.users.email, v.email));
+    if (!existing) {
+      const password = tempPassword();
+      const [u] = await db
+        .insert(s.users)
+        .values({ name: v.name, email: v.email, title: v.title, passwordHash: await bcrypt.hash(password, 10), mustChangePassword: true })
+        .returning();
+      await db.insert(s.memberships).values({ userId: u.id, subteamId: v.subteamId, role: v.role });
+      await log(db, me.id, "user", u.id, "enrolled", { name: v.name, email: v.email, unit: unit.name });
+      done();
+      return { status: "created" as const, name: u.name, email: u.email, password };
+    }
+
+    if (!existing.active) deny(`${existing.name}'s account is deactivated. Ask an admin to reactivate it.`);
+    const theirs = await db.select().from(s.memberships).where(eq(s.memberships.userId, existing.id));
+    if (!theirs.some((m) => m.subteamId === v.subteamId)) {
+      await db.insert(s.memberships).values({ userId: existing.id, subteamId: v.subteamId, role: v.role });
+      await log(db, me.id, "user", existing.id, "enrolled", { name: existing.name, unit: unit.name });
+      await notify(db, me.id, [existing.id], { title: `${me.name} added you to ${unit.name}`, href: `/teams/${unit.slug}` });
+      done();
+      return { status: "added" as const, name: existing.name, email: existing.email, password: null };
+    }
+
+    // Already in the unit: allow new login details if they were lost before the first sign-in. Never for anyone
+    // with access beyond the units this person leads, or a lead could take over a more powerful account.
+    const plain = !existing.isAdmin && !existing.exec && !existing.financeAccess && theirs.every((m) => !isLeadRole(m.role) && manages(me, m.subteamId));
+    if (existing.lastSeenAt || !existing.mustChangePassword || !plain) deny(`${existing.name} is already in ${unit.name}.`);
+    const password = tempPassword();
+    await db.update(s.users).set({ passwordHash: await bcrypt.hash(password, 10) }).where(eq(s.users.id, existing.id));
+    await log(db, me.id, "user", existing.id, "password_reset");
+    return { status: "reissued" as const, name: existing.name, email: existing.email, password };
   });
 }
 

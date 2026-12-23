@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Copy, KeyRound, Pencil, Plus, Search, UserPlus } from "lucide-react";
+import { KeyRound, Pencil, Plus, Search, UserPlus } from "lucide-react";
 import { useApp, type Settings } from "@/components/app-context";
-import { Avatar, Badge, Button, Card, Dialog, Dot, Field, IconButton, Select, Toggle, useAction, useToast } from "@/components/ui";
+import { Avatar, Badge, Button, Card, Dialog, Dot, Field, IconButton, Select, Toggle, useAction } from "@/components/ui";
 import { ActivityFeed, type ActivityItem } from "@/components/lists";
 import { createUser, resetPassword, saveSettings, saveSubteam, setActive, updateUser } from "@/lib/actions/admin";
 import { saveSmtp } from "@/lib/actions/meetings";
+import { SecretDialog } from "@/components/enroll";
 import { ROLE_LABEL } from "@/lib/meta";
 import { ago, cn } from "@/lib/utils";
 import type { Division, ExecRole, SubteamRole } from "@/db/schema";
@@ -151,28 +152,6 @@ function Members({ users }: { users: U[] }) {
       {edit && <UserDialog user={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onCreated={(s) => setSecret(s)} />}
       {secret && <SecretDialog {...secret} onClose={() => setSecret(null)} />}
     </>
-  );
-}
-
-function SecretDialog({ name, email, password, onClose }: { name: string; email: string; password: string; onClose: () => void }) {
-  const toast = useToast();
-  const text = `Your Overflow dashboard account is ready.\n\nSign in at ${typeof location !== "undefined" ? location.origin : ""}/login\nEmail: ${email}\nTemporary password: ${password}\n\nYou'll be asked to choose your own password when you sign in.`;
-  return (
-    <Dialog open onOpenChange={(v) => !v && onClose()} title={`Login details for ${name}`} description="Share these privately. The temporary password is only shown once." footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
-      <div className="space-y-3 pb-2">
-        <pre className="whitespace-pre-wrap rounded-md border border-line bg-surface-2 p-3 font-mono text-xs leading-relaxed">{text}</pre>
-        <Button
-          size="sm"
-          onClick={() => {
-            navigator.clipboard.writeText(text);
-            toast("Copied");
-          }}
-        >
-          <Copy />
-          Copy message
-        </Button>
-      </div>
-    </Dialog>
   );
 }
 
